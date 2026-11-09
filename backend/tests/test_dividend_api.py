@@ -1,39 +1,42 @@
-"""Dividend synchronization API tests (offline, respx)."""
+"""Dividend synchronization API tests with an in-memory source."""
 
-from typing import Any
+from datetime import date
 
-import httpx
-import respx
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.providers.dividends import DividendInfo
+from app.providers.tradealmanac.errors import TradeAlmanacUnavailable
+
 from income_api_helpers import api_asset, api_buy  # isort: skip
 
-BASE_URL = "https://tradealmanac.com/api/public/v1"
+RECORD_DATE = date(2026, 1, 10)
 
 
-def _payload(record_date: str = "2026-01-10", value: float = 10.0) -> dict[str, Any]:
-    return {
-        "data": {
-            "events": [
-                {
-                    "ticker": "SBER",
-                    "record_date": record_date,
-                    "payment_date": None,
-                    "amount": str(value),
-                    "currency": "RUB",
-                    "status": "paid",
-                }
-            ]
-        }
-    }
+class FakeSource:
+    def __init__(self, values: dict[str, list[DividendInfo] | Exception]) -> None:
+        self.values = values
+
+    def get_dividends(self, secid: str) -> list[DividendInfo]:
+        value = self.values.get(secid, [])
+        if isinstance(value, Exception):
+            raise value
+        return value
 
 
-@respx.mock
+def _dividend(value: str = "10.00") -> DividendInfo:
+    return DividendInfo(
+        secid="SBER",
+        record_date=RECORD_DATE,
+        amount_per_unit_micro=int(float(value) * 1_000_000),
+        currency="RUB",
+    )
+
+
 def test_sync_endpoint_creates_paid_dividend(client: TestClient, db_session: Session) -> None:
     asset = api_asset(db_session)
     api_buy(db_session, asset, quantity=20)
-    respx.get(f"{BASE_URL}/dividends/SBER").mock(return_value=httpx.Response(200, json=_payload()))
+    client.app.state.tradealmanac = FakeSource({"SBER": [_dividend()]})  # type: ignore[attr-defined]
 
     response = client.post("/api/income/dividends/sync")
 
@@ -59,7 +62,6 @@ def test_sync_endpoint_creates_paid_dividend(client: TestClient, db_session: Ses
     assert body["totals"]["dividends_paid"] == "200.00"
 
 
-@respx.mock
 def test_sync_endpoint_filters_by_asset_and_reports_errors(
     client: TestClient, db_session: Session
 ) -> None:
@@ -67,8 +69,12 @@ def test_sync_endpoint_filters_by_asset_and_reports_errors(
     second = api_asset(db_session, secid="GAZP")
     api_buy(db_session, first, quantity=20)
     api_buy(db_session, second, quantity=10)
-    respx.get(f"{BASE_URL}/dividends/SBER").mock(return_value=httpx.Response(200, json=_payload()))
-    respx.get(f"{BASE_URL}/dividends/GAZP").mock(return_value=httpx.Response(500))
+    client.app.state.tradealmanac = FakeSource(  # type: ignore[attr-defined]
+        {
+            "SBER": [_dividend()],
+            "GAZP": TradeAlmanacUnavailable("Сервис TradeAlmanac недоступен"),
+        }
+    )
 
     first_only = client.post("/api/income/dividends/sync", params={"asset_id": first.id})
     both = client.post("/api/income/dividends/sync")

@@ -261,7 +261,6 @@ TRADEALMANAC_BASE_URL=https://tradealmanac.com/api/public/v1
 TRADEALMANAC_API_KEY=
 TRADEALMANAC_TIMEOUT_SECONDS=10
 TRADEALMANAC_RETRIES=2
-TRADEALMANAC_USER_AGENT=investment-tracker/0.1
 
 QUOTE_REFRESH_ENABLED=true
 QUOTE_REFRESH_HOUR=19
@@ -806,11 +805,14 @@ GET /iss/securities/{secid}/bondization.json?iss.meta=off
 
 Публичный MOEX ISS с 2026 года отдает дивиденды только подписчикам: endpoint
 `/iss/securities/{secid}/dividends.json` возвращает карточку бумаги без таблицы
-`dividends`. Выплаченные дивиденды загружаются из публичного API TradeAlmanac.
+`dividends`. Выплаченные дивиденды загружаются из публичного API TradeAlmanac
+через официальную библиотеку `tradealmanac`:
 
-```http
-GET https://tradealmanac.com/api/public/v1/dividends/{ticker}
-Authorization: Bearer {TRADEALMANAC_API_KEY}
+```python
+from tradealmanac import TradeAlmanac
+
+api = TradeAlmanac(settings.tradealmanac_api_key)
+payload = api.dividends_by_ticker("SBER")
 ```
 
 Правила:
@@ -1443,8 +1445,11 @@ Authorization: Bearer {TRADEALMANAC_API_KEY}
 
 ### `TradeAlmanacClient`
 
-- `get_dividends(secid)` — `GET /api/public/v1/dividends/{ticker}`.
-- Bearer-авторизация, ретраи на 429/5xx/таймаут, обработка 401/403.
+- Обертка над официальной библиотекой `tradealmanac` (метод
+  `dividends_by_ticker`).
+- Ретраи на 429/5xx/сетевые ошибки, обработка 401/403, таймаут.
+- На Windows при отсутствии `SSL_CERT_FILE`/`SSL_CERT_DIR` использует CA-бандл
+  `certifi`, иначе `urllib` библиотеки может не пройти проверку сертификата.
 - Возвращает общий `DividendInfo`; не работает с БД.
 - `DividendSource` protocol в `app/providers/dividends.py` позволяет заменить
   источник без изменения `dividend_service`.

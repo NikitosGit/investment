@@ -40,7 +40,6 @@ class Settings(BaseSettings):
     tradealmanac_api_key: str = ""
     tradealmanac_timeout_seconds: float = Field(default=10.0, gt=0)
     tradealmanac_retries: int = Field(default=2, ge=1, le=10)
-    tradealmanac_user_agent: str = "investment-tracker/0.1"
 
     quote_refresh_enabled: bool = True
     quote_refresh_hour: int = Field(default=19, ge=0, le=23)

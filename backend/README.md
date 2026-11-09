@@ -5,7 +5,8 @@
 амортизация, дивиденды, дашборд, резервные копии и экспорт.
 
 - Python 3.12, FastAPI, SQLAlchemy 2 (sync), SQLite (WAL), Alembic, Pydantic v2.
-- MOEX ISS через `httpx`, повторы `tenacity`, планировщик `APScheduler`.
+- MOEX ISS через `httpx`, дивиденды TradeAlmanac через официальный пакет `tradealmanac`,
+  повторы `tenacity`, планировщик `APScheduler`.
 - Деньги хранятся в копейках, цены — в миллионных долях рубля, без `float`.
 - Swagger UI: `/docs`, OpenAPI JSON: `/openapi.json`.
 - Спецификация: [`../docs/BACKEND_PLAN.md`](../docs/BACKEND_PLAN.md).
@@ -56,7 +57,6 @@ curl http://127.0.0.1:8000/api/health
 | `TRADEALMANAC_API_KEY` | API-ключ TradeAlmanac для дивидендов | — |
 | `TRADEALMANAC_TIMEOUT_SECONDS` | Таймаут запроса к TradeAlmanac, сек | `10` |
 | `TRADEALMANAC_RETRIES` | Число повторов при сбое TradeAlmanac | `2` |
-| `TRADEALMANAC_USER_AGENT` | User-Agent для TradeAlmanac | `investment-tracker/0.1` |
 | `QUOTE_REFRESH_ENABLED` | Master switch автоматического обновления котировок | `true` |
 | `QUOTE_REFRESH_HOUR` | Час ежедневного обновления (локальная таймзона) | `19` |
 | `QUOTE_REFRESH_MINUTE` | Минута ежедневного обновления | `5` |
@@ -108,10 +108,10 @@ Seed не обращается к сети и создает:
 - Доходы: `GET/POST /api/income`, `PATCH/DELETE /api/income/{income_id}`,
   `POST /api/income/{income_id}/mark-paid`,
   `POST /api/income/dividends/sync?asset_id=`.
-  Синхронизация дивидендов берет выплаты из публичного API TradeAlmanac
-  (`/api/public/v1/dividends/{ticker}`) и считает количество бумаг на дату
-  закрытия реестра; ручные дивиденды за ту же дату не перезаписываются.
-  Для работы нужен `TRADEALMANAC_API_KEY`. Без ключа endpoint вернет 503
+  Синхронизация дивидендов использует официальную библиотеку `tradealmanac`
+  (метод `dividends_by_ticker`) и считает количество бумаг на дату закрытия
+  реестра; ручные дивиденды за ту же дату не перезаписываются. Для работы
+  нужен `TRADEALMANAC_API_KEY`. Без ключа endpoint вернет 503
   `DIVIDEND_SOURCE_NOT_CONFIGURED`.
 - Котировки: `GET /api/quotes/{asset_id}/history?period=`,
   `POST /api/quotes/refresh`, `POST /api/quotes/manual`.

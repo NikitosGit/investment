@@ -315,8 +315,10 @@
 
 - `app/providers/dividends.py`: общий `DividendInfo` и protocol
   `DividendSource`.
-- `app/providers/tradealmanac/`: клиент с Bearer-ключом, retry на 429/5xx,
-  обработкой 401/403 и таймаутов; маппер событий со статусом `paid`.
+- `app/providers/tradealmanac/`: адаптер официальной библиотеки `tradealmanac`
+  (метод `dividends_by_ticker`) с retry на 429/5xx, обработкой 401/403 и
+  таймаутов; маппер событий со статусом `paid`. Для `urllib` библиотеки
+  настроен CA-бандл `certifi` при отсутствии SSL-переопределения.
 - `app/services/dividend_service.py`: `sync_dividends`, `sync_all_dividends`,
   `quantity_on`; количество бумаг вычисляется replay-ем операций на
   `record_date`, сумма — `amount * quantity`.

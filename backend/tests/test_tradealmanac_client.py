@@ -1,12 +1,14 @@
-"""TradeAlmanac client and mapper tests backed by respx."""
+"""TradeAlmanac adapter and mapper tests.
 
-from collections.abc import Callable, Generator
+The upstream ``tradealmanac`` package owns HTTP; tests inject its client
+interface so no network is touched.
+"""
+
 from datetime import date
 from typing import Any
 
-import httpx
 import pytest
-import respx
+from tradealmanac import TradeAlmanacError
 
 from app.providers.tradealmanac import mapper
 from app.providers.tradealmanac.client import TradeAlmanacClient
@@ -19,36 +21,41 @@ from app.providers.tradealmanac.errors import (
 BASE_URL = "https://tradealmanac.com/api/public/v1"
 
 
-@pytest.fixture
-def make_client() -> Generator[Callable[..., TradeAlmanacClient], None, None]:
-    created: list[TradeAlmanacClient] = []
+class FakeApi:
+    """Minimal stand-in for ``tradealmanac.TradeAlmanac``."""
 
-    def _make(**overrides: Any) -> TradeAlmanacClient:
-        options: dict[str, Any] = {
-            "api_key": "afk_test",
-            "retries": 0,
-            "wait_initial": 0,
-            "wait_max": 0,
-        }
-        options.update(overrides)
-        instance = TradeAlmanacClient(BASE_URL, **options)
-        created.append(instance)
-        return instance
+    def __init__(self, *results: Any) -> None:
+        self.results = list(results)
+        self.calls = 0
 
-    yield _make
-    for instance in created:
-        instance.close()
+    def dividends_by_ticker(self, ticker: str) -> dict[str, Any]:
+        self.calls += 1
+        result = self.results.pop(0) if len(self.results) > 1 else self.results[0]
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
-@respx.mock
-def test_get_dividends_sends_bearer_and_parses_paid_events(
-    make_client: Callable[..., TradeAlmanacClient], load_fixture: Any
-) -> None:
-    route = respx.get(f"{BASE_URL}/dividends/SBER").mock(
-        return_value=httpx.Response(200, json=load_fixture("tradealmanac", "dividends_sber.json"))
+def _client(
+    api: FakeApi | None = None,
+    *,
+    api_key: str = "afk_test",
+    retries: int = 0,
+) -> TradeAlmanacClient:
+    return TradeAlmanacClient(
+        BASE_URL,
+        api_key=api_key,
+        retries=retries,
+        wait_initial=0,
+        wait_max=0,
+        api=api,
     )
 
-    dividends = make_client().get_dividends("SBER")
+
+def test_get_dividends_parses_paid_events(load_fixture: Any) -> None:
+    api = FakeApi(load_fixture("tradealmanac", "dividends_sber.json"))
+
+    dividends = _client(api).get_dividends("SBER")
 
     assert [item.record_date for item in dividends] == [
         date(2024, 7, 11),
@@ -58,72 +65,53 @@ def test_get_dividends_sends_bearer_and_parses_paid_events(
     assert dividends[1].amount_per_unit_micro == 34_840_000
     assert dividends[1].payment_date is None
     assert dividends[0].payment_date == date(2024, 7, 31)
-    assert route.calls.last.request.headers["authorization"] == "Bearer afk_test"
+    assert api.calls == 1
 
 
-@respx.mock
-def test_get_dividends_returns_empty_on_404(
-    make_client: Callable[..., TradeAlmanacClient],
-) -> None:
-    respx.get(f"{BASE_URL}/dividends/UNKNOWN").mock(return_value=httpx.Response(404))
-
-    assert make_client().get_dividends("UNKNOWN") == []
-
-
-def test_get_dividends_requires_key(make_client: Callable[..., TradeAlmanacClient]) -> None:
+def test_get_dividends_requires_key() -> None:
     with pytest.raises(TradeAlmanacNotConfigured):
-        make_client(api_key="").get_dividends("SBER")
+        _client(api_key="").get_dividends("SBER")
 
 
-@respx.mock
-def test_get_dividends_reports_unauthorized(
-    make_client: Callable[..., TradeAlmanacClient],
-) -> None:
-    respx.get(f"{BASE_URL}/dividends/SBER").mock(return_value=httpx.Response(401))
+def test_get_dividends_returns_empty_on_404() -> None:
+    api = FakeApi(TradeAlmanacError(404, {"detail": "not found"}))
+
+    assert _client(api).get_dividends("UNKNOWN") == []
+
+
+def test_get_dividends_reports_unauthorized() -> None:
+    api = FakeApi(TradeAlmanacError(401, {"detail": "bad key"}))
 
     with pytest.raises(TradeAlmanacUnauthorized):
-        make_client().get_dividends("SBER")
+        _client(api).get_dividends("SBER")
 
 
-@respx.mock
-def test_get_dividends_retries_server_error_then_succeeds(
-    make_client: Callable[..., TradeAlmanacClient], load_fixture: Any
-) -> None:
-    route = respx.get(f"{BASE_URL}/dividends/SBER").mock(
-        side_effect=[
-            httpx.Response(503),
-            httpx.Response(200, json=load_fixture("tradealmanac", "dividends_sber.json")),
-        ]
+def test_get_dividends_retries_server_error_then_succeeds(load_fixture: Any) -> None:
+    api = FakeApi(
+        TradeAlmanacError(503, {"detail": "temporary"}),
+        load_fixture("tradealmanac", "dividends_sber.json"),
     )
 
-    dividends = make_client(retries=1).get_dividends("SBER")
+    dividends = _client(api, retries=1).get_dividends("SBER")
 
     assert dividends
-    assert len(route.calls) == 2
+    assert api.calls == 2
 
 
-@respx.mock
-def test_get_dividends_reports_unavailable_after_retries(
-    make_client: Callable[..., TradeAlmanacClient],
-) -> None:
-    route = respx.get(f"{BASE_URL}/dividends/SBER").mock(return_value=httpx.Response(500))
+def test_get_dividends_reports_unavailable_after_retries() -> None:
+    api = FakeApi(TradeAlmanacError(500, {"detail": "boom"}))
 
     with pytest.raises(TradeAlmanacUnavailable):
-        make_client(retries=1).get_dividends("SBER")
+        _client(api, retries=1).get_dividends("SBER")
 
-    assert len(route.calls) == 2
+    assert api.calls == 2
 
 
-@respx.mock
-def test_get_dividends_reports_invalid_json(
-    make_client: Callable[..., TradeAlmanacClient],
-) -> None:
-    respx.get(f"{BASE_URL}/dividends/SBER").mock(
-        return_value=httpx.Response(200, text="<html>bad</html>")
-    )
+def test_get_dividends_maps_network_error() -> None:
+    api = FakeApi(OSError("network is down"))
 
     with pytest.raises(TradeAlmanacUnavailable):
-        make_client().get_dividends("SBER")
+        _client(api).get_dividends("SBER")
 
 
 def test_mapper_skips_non_paid_and_duplicate_rows() -> None:

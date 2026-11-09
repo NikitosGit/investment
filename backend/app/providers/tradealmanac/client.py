@@ -1,15 +1,17 @@
-"""Synchronous TradeAlmanac public API client.
+"""Adapter around the official TradeAlmanac Python client.
 
-The client is intentionally small: it owns HTTP concerns (bearer auth, retries,
-error translation) and never touches the database or the API layer.
+The upstream package owns request signing, URL construction and JSON decoding.
+This adapter adds the application concerns: retries, translation to domain
+errors, the ``DividendSource`` contract and testability.
 """
 
 import logging
+import os
+from collections.abc import Callable
 from typing import Any
-from urllib.parse import quote
 
-import httpx
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tradealmanac import TradeAlmanac, TradeAlmanacError
 
 from app.core.config import Settings
 from app.providers.dividends import DividendInfo
@@ -30,8 +32,25 @@ class _RetryableTradeAlmanacError(Exception):
     """Internal marker for transient TradeAlmanac failures."""
 
 
+def _configure_ca_bundle() -> None:
+    """Point urllib at certifi when the environment has no CA override.
+
+    The official client uses ``urllib``. On Windows its default OpenSSL store
+    may contain expired roots, while the project already ships certifi for
+    httpx. An explicit ``SSL_CERT_FILE``/``SSL_CERT_DIR`` always wins.
+    """
+
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
+        return
+    try:
+        import certifi
+    except ImportError:
+        return
+    os.environ["SSL_CERT_FILE"] = certifi.where()
+
+
 class TradeAlmanacClient:
-    """Client for the TradeAlmanac public API endpoints used by the app."""
+    """Dividend source backed by the official ``tradealmanac`` package."""
 
     def __init__(
         self,
@@ -40,25 +59,25 @@ class TradeAlmanacClient:
         api_key: str,
         timeout: float = 10.0,
         retries: int = 2,
-        user_agent: str = "investment-tracker/0.1",
         wait_initial: float = DEFAULT_WAIT_INITIAL,
         wait_max: float = DEFAULT_WAIT_MAX,
-        http_client: httpx.Client | None = None,
+        api: TradeAlmanac | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
         self._api_key = api_key.strip()
         self._retries = max(0, retries)
         self._wait_initial = wait_initial
         self._wait_max = wait_max
-        self._owns_client = http_client is None
-        headers = {"User-Agent": user_agent, "Accept": "application/json"}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-        self._http = http_client or httpx.Client(
-            base_url=self._base_url,
-            timeout=timeout,
-            headers=headers,
-        )
+        if api is not None:
+            self._api = api
+        elif self._api_key:
+            _configure_ca_bundle()
+            self._api = TradeAlmanac(
+                self._api_key,
+                base_url=base_url.rstrip("/"),
+                timeout=timeout,
+            )
+        else:
+            self._api = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "TradeAlmanacClient":
@@ -69,14 +88,10 @@ class TradeAlmanacClient:
             api_key=settings.tradealmanac_api_key,
             timeout=settings.tradealmanac_timeout_seconds,
             retries=settings.tradealmanac_retries,
-            user_agent=settings.tradealmanac_user_agent,
         )
 
     def close(self) -> None:
-        """Close the underlying HTTP client when it is owned by this instance."""
-
-        if self._owns_client:
-            self._http.close()
+        """Kept for lifecycle symmetry; the official client is stateless."""
 
     def __enter__(self) -> "TradeAlmanacClient":
         return self
@@ -92,12 +107,13 @@ class TradeAlmanacClient:
         domain errors and collected per asset by the caller.
         """
 
-        if not self._api_key:
+        if self._api is None:
             raise TradeAlmanacNotConfigured()
-        payload = self._get(f"/dividends/{quote(secid, safe='')}")
+
+        payload = self._with_retries(lambda: self._api.dividends_by_ticker(secid))
         return mapper.parse_dividends(payload, ticker=secid)
 
-    def _get(self, path: str) -> dict[str, Any]:
+    def _with_retries(self, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         retryer = Retrying(
             stop=stop_after_attempt(self._retries + 1),
             wait=wait_exponential(
@@ -109,43 +125,33 @@ class TradeAlmanacClient:
             reraise=True,
         )
         try:
-            return retryer(self._get_once, path)
+            return retryer(self._call_once, call)
         except _RetryableTradeAlmanacError as exc:
             logger.warning(
-                "TradeAlmanac request failed after %s attempts: %s",
+                "TradeAlmanac request failed after %s attempts",
                 self._retries + 1,
-                path,
             )
-            raise TradeAlmanacUnavailable(details={"reason": str(exc), "path": path}) from exc
+            raise TradeAlmanacUnavailable(details={"reason": str(exc)}) from exc
 
-    def _get_once(self, path: str) -> dict[str, Any]:
+    def _call_once(self, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         try:
-            response = self._http.get(path)
-        except (httpx.TimeoutException, httpx.TransportError) as exc:
-            raise _RetryableTradeAlmanacError(str(exc)) from exc
-
-        if response.status_code == 404:
-            return {"data": {"events": []}}
-        if response.status_code in {401, 403}:
-            raise TradeAlmanacUnauthorized()
-        if response.status_code == 429 or response.status_code >= 500:
-            raise _RetryableTradeAlmanacError(f"TradeAlmanac status {response.status_code}")
-        if response.status_code >= 400:
+            return call()
+        except TradeAlmanacError as exc:
+            if exc.status == 404:
+                return {"data": {"events": []}}
+            if exc.status in {401, 403}:
+                raise TradeAlmanacUnauthorized() from exc
+            if exc.status == 429 or exc.status >= 500:
+                raise _RetryableTradeAlmanacError(f"TradeAlmanac status {exc.status}") from exc
             raise TradeAlmanacUnavailable(
-                f"TradeAlmanac вернул статус {response.status_code}",
-                details={"path": path, "status": response.status_code},
-            )
-
-        try:
-            payload = response.json()
+                f"TradeAlmanac вернул статус {exc.status}",
+                details={"status": exc.status, "payload": exc.payload},
+            ) from exc
+        except OSError as exc:
+            # The upstream client uses urllib, so network and timeout errors
+            # arrive as OSError subclasses rather than httpx exceptions.
+            raise _RetryableTradeAlmanacError(str(exc)) from exc
         except ValueError as exc:
             raise TradeAlmanacUnavailable(
                 "TradeAlmanac вернул некорректный JSON",
-                details={"path": path},
             ) from exc
-        if not isinstance(payload, dict):
-            raise TradeAlmanacUnavailable(
-                "TradeAlmanac вернул неожиданный формат",
-                details={"path": path},
-            )
-        return payload
