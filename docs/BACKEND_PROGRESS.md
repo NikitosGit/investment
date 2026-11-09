@@ -300,3 +300,48 @@
 - Итоговый вердикт: PASS.
 
 **Итог:** backend готов к передаче frontend; демо работает без сети.
+
+## Дополнение. Автозагрузка выплаченных дивидендов — ✅ выполнено (2026-11-09)
+
+**Причина изменения**
+
+- С 2026 года публичный MOEX ISS отдает дивиденды только подписчикам:
+  `/iss/securities/{secid}/dividends.json` возвращает карточку бумаги без
+  таблицы `dividends`.
+- Источник выплаченных дивидендов переключен на публичный API TradeAlmanac
+  (`GET /api/public/v1/dividends/{ticker}`).
+
+**Реализовано**
+
+- `app/providers/dividends.py`: общий `DividendInfo` и protocol
+  `DividendSource`.
+- `app/providers/tradealmanac/`: клиент с Bearer-ключом, retry на 429/5xx,
+  обработкой 401/403 и таймаутов; маппер событий со статусом `paid`.
+- `app/services/dividend_service.py`: `sync_dividends`, `sync_all_dividends`,
+  `quantity_on`; количество бумаг вычисляется replay-ем операций на
+  `record_date`, сумма — `amount * quantity`.
+- `POST /api/income/dividends/sync?asset_id=` и `DividendSyncResponse`
+  (`assets`, `updated`, `failed`, `amount_total`, `errors`).
+- Настройки `TRADEALMANAC_*`; ключ хранится только в локальном `.env`
+  (gitignored), шаблон — в `.env.example`.
+- Frontend: кнопка «Обновить дивиденды», переход на вкладку PAID и колонка
+  «Дата реестра».
+- Тесты: клиент и маппер TradeAlmanac, сервис синхронизации, API endpoint,
+  OpenAPI-контракт; ручные дивиденды сохраняются, повторная синхронизация
+  идемпотентна.
+
+**Проверка**
+
+- `python -m uv run pytest` — все тесты проходят.
+- `python -m uv run ruff check .` / `ruff format --check .` — чисто.
+- Frontend: 261 Karma-тест, `npm run build` — успешно.
+- Live-проверка `POST /api/income/dividends/sync` для SBER: `200`,
+  `updated=2`, `failed=0`.
+
+**Ограничения**
+
+- Нужен действующий `TRADEALMANAC_API_KEY`; без него endpoint отвечает
+  `503 DIVIDEND_SOURCE_NOT_CONFIGURED`.
+- Лимит провайдера: 60 запросов/мин и 1000/сутки на ключ.
+- `payment_date` у TradeAlmanac часто отсутствует; тогда `pay_date`
+  приравнивается к дате закрытия реестра.

@@ -11,6 +11,7 @@ from typing import Any
 
 from app.core.enums import AssetType, PriceType
 from app.core.money import rubles_to_kopecks, rubles_to_micro
+from app.providers.dividends import DividendInfo
 from app.providers.moex.errors import MoexParseError
 from app.providers.moex.schemas import (
     AmortizationInfo,
@@ -404,6 +405,36 @@ def parse_history(payload: dict[str, Any], price_type: PriceType) -> list[Histor
             )
         )
     return points
+
+
+def parse_dividends(payload: dict[str, Any]) -> list[DividendInfo]:
+    """Parse the ``dividends`` table of a security card.
+
+    Each row carries the registry close date and the dividend per share. The
+    response has no payment date, so callers decide how to present it. Rows
+    without a date or a positive amount are ignored; duplicate registry dates
+    keep the last row supplied by MOEX.
+    """
+
+    by_date: dict[date, DividendInfo] = {}
+    for row in table_rows(payload, "dividends"):
+        record_date = _parse_date(
+            get_field(row, "registryclosedate", "REGISTRYCLOSEDATE", "registry_close_date")
+        )
+        amount = _first_positive(row, "value", "VALUE")
+        if record_date is None or amount is None:
+            continue
+        secid = _text(get_field(row, "secid", "SECID")) or ""
+        currency = (_text(get_field(row, "currencyid", "CURRENCYID")) or "RUB").upper()
+        if currency == "SUR":
+            currency = "RUB"
+        by_date[record_date] = DividendInfo(
+            secid=secid,
+            record_date=record_date,
+            amount_per_unit_micro=rubles_to_micro(amount),
+            currency=currency,
+        )
+    return [by_date[key] for key in sorted(by_date)]
 
 
 def parse_bondization(payload: dict[str, Any]) -> Bondization:

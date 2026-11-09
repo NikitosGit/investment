@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.core.enums import DataSource, IncomeKind, IncomeStatus
 from app.core.money import format_money, micro_to_kopecks
 from app.schemas.common import ApiModel
+from app.services.dividend_service import DividendSyncResult
 from app.services.income_service import IncomeTotals, IncomeView
 
 
@@ -86,6 +87,46 @@ class IncomeListResponse(ApiModel):
 
     items: list[IncomeItem]
     totals: IncomeTotalsOut
+
+
+class DividendSyncErrorOut(ApiModel):
+    """One asset that failed during a dividend synchronization."""
+
+    asset_id: int
+    secid: str
+    error: str
+
+
+class DividendSyncResponse(ApiModel):
+    """Summary of a dividend synchronization.
+
+    ``updated`` counts created and recalculated dividends. The amount is the
+    sum of the quantities on their registry close dates multiplied by the
+    dividend per share.
+    """
+
+    assets: int
+    updated: int
+    failed: int
+    amount_total: str
+    errors: list[DividendSyncErrorOut]
+
+    @classmethod
+    def from_result(cls, result: DividendSyncResult) -> Self:
+        return cls(
+            assets=result.assets,
+            updated=result.updated,
+            failed=result.failed,
+            amount_total=format_money(result.total_kopecks),
+            errors=[
+                DividendSyncErrorOut(
+                    asset_id=item.asset_id,
+                    secid=item.secid,
+                    error=item.error,
+                )
+                for item in result.errors
+            ],
+        )
 
 
 class IncomeCreateIn(BaseModel):

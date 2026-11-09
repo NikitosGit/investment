@@ -12,7 +12,7 @@ from app.core.enums import AssetType, PriceType
 from app.providers.moex import client as client_module
 from app.providers.moex.client import MoexClient
 from app.providers.moex.errors import MoexNotFound, MoexParseError, MoexUnavailable
-from app.providers.moex.schemas import Bondization
+from app.providers.moex.schemas import Bondization, DividendInfo
 
 BASE_URL = "https://iss.moex.com/iss"
 
@@ -162,6 +162,51 @@ def test_get_bondization(make_client: Callable[..., MoexClient], load_fixture: A
     assert isinstance(bondization, Bondization)
     assert len(bondization.coupons) == 3
     assert len(bondization.amortizations) == 1
+
+
+@respx.mock
+def test_get_dividends(make_client: Callable[..., MoexClient], load_fixture: Any) -> None:
+    route = respx.get(f"{BASE_URL}/securities/SBER/dividends.json").mock(
+        return_value=httpx.Response(200, json=load_fixture("moex", "dividends_sber.json"))
+    )
+
+    dividends = make_client().get_dividends("SBER")
+
+    assert all(isinstance(item, DividendInfo) for item in dividends)
+    assert dividends[-1].record_date == date(2025, 7, 18)
+    assert dividends[-1].amount_per_unit_micro == 34_840_000
+    assert route.calls.last.request.url.params["iss.meta"] == "off"
+
+
+@respx.mock
+def test_get_dividends_reports_missing_table(
+    make_client: Callable[..., MoexClient],
+) -> None:
+    respx.get(f"{BASE_URL}/securities/SBER/dividends.json").mock(
+        return_value=httpx.Response(200, json={"description": {"columns": [], "data": []}})
+    )
+
+    with pytest.raises(MoexParseError):
+        make_client().get_dividends("SBER")
+
+
+@respx.mock
+def test_get_dividends_returns_empty_table(
+    make_client: Callable[..., MoexClient],
+) -> None:
+    respx.get(f"{BASE_URL}/securities/SBER/dividends.json").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "dividends": {
+                    "columns": ["secid", "registryclosedate", "value", "currencyid"],
+                    "data": [],
+                }
+            },
+        )
+    )
+
+    assert make_client().get_dividends("SBER") == []
 
 
 @respx.mock

@@ -93,6 +93,26 @@ describe('IncomeService', () => {
     markPaid.flush({ ...INCOME, status: 'PAID' });
   });
 
+  it('synchronizes MOEX dividends for all assets or one asset', () => {
+    service.syncDividends().subscribe();
+    const all = http.expectOne('/api/income/dividends/sync');
+    expect(all.request.method).toBe('POST');
+    all.flush({
+      assets: 1,
+      updated: 1,
+      failed: 0,
+      amount_total: '100.00',
+      errors: [],
+    });
+
+    service.syncDividends(2).subscribe();
+    const one = http.expectOne(
+      (candidate) => candidate.urlWithParams === '/api/income/dividends/sync?asset_id=2',
+    );
+    expect(one.request.method).toBe('POST');
+    one.flush({ assets: 1, updated: 0, failed: 0, amount_total: '0.00', errors: [] });
+  });
+
   it('patches only changed fields and deletes', () => {
     service.update(3, { note: 'Уточнено' }).subscribe();
     const patch = http.expectOne('/api/income/3');

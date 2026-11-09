@@ -17,6 +17,7 @@ from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait
 from app.core.config import Settings
 from app.core.enums import PriceType
 from app.core.time import today_local
+from app.providers.dividends import DividendInfo
 from app.providers.moex import mapper
 from app.providers.moex.errors import MoexNotFound, MoexParseError, MoexUnavailable
 from app.providers.moex.schemas import (
@@ -197,6 +198,25 @@ class MoexClient:
 
         payload = self._get(f"/securities/{quote(secid, safe='')}/bondization.json")
         return mapper.parse_bondization(payload)
+
+    def get_dividends(self, secid: str) -> list[DividendInfo]:
+        """Fetch the dividend history of a security.
+
+        ISS returns a ``dividends`` table for stocks; a security without
+        dividends returns the same table with no rows. A missing table means
+        the response no longer matches the documented contract, so it is
+        reported as a parse error instead of being silently treated as "no
+        dividends".
+        """
+
+        payload = self._get(f"/securities/{quote(secid, safe='')}/dividends.json")
+        if "dividends" not in payload:
+            raise MoexParseError(
+                "MOEX больше не публикует дивиденды в открытом ISS API: "
+                "с 2026 года данные доступны только подписчикам",
+                details={"secid": secid},
+            )
+        return mapper.parse_dividends(payload)
 
     def _throttle(self) -> None:
         if self._min_request_interval <= 0:

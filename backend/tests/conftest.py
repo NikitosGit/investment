@@ -17,6 +17,7 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 _TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="investment-tracker-tests-"))
 os.environ.setdefault("APP_ENV", "test")
 os.environ["QUOTE_REFRESH_ENABLED"] = "false"
+os.environ.setdefault("TRADEALMANAC_API_KEY", "afk_test")
 os.environ["DATABASE_URL"] = f"sqlite:///{(_TEST_DATA_DIR / 'test.db').as_posix()}"
 os.environ["DATA_DIR"] = str(_TEST_DATA_DIR)
 os.environ["BACKUP_DIR"] = str(_TEST_DATA_DIR / "backups")

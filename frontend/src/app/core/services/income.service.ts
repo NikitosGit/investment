@@ -3,6 +3,7 @@ import { Observable } from 'rxjs';
 
 import { ApiClient, type QueryParams } from '../api/api-client.service';
 import type {
+  DividendSyncResponse,
   IncomeCreateIn,
   IncomeItem,
   IncomeKind,
@@ -49,6 +50,12 @@ export class IncomeService {
 
   markPaid(incomeId: number, payload: MarkPaidIn = {}): Observable<IncomeItem> {
     return this.api.post<IncomeItem, MarkPaidIn>(`/income/${incomeId}/mark-paid`, payload);
+  }
+
+  /** Recalculate paid dividends from MOEX registry close dates. */
+  syncDividends(assetId?: number): Observable<DividendSyncResponse> {
+    const query = assetId === undefined ? '' : `?asset_id=${assetId}`;
+    return this.api.post<DividendSyncResponse>(`/income/dividends/sync${query}`);
   }
 
   remove(incomeId: number): Observable<void> {

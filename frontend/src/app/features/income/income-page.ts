@@ -31,11 +31,7 @@ import type {
 } from '../../core/api/models';
 import { toIsoDate } from '../../core/formatting/date-input';
 import { DatePipe } from '../../core/formatting/date.pipe';
-import {
-  dataSourceLabel,
-  incomeKindLabel,
-  incomeStatusLabel,
-} from '../../core/formatting/labels';
+import { dataSourceLabel, incomeKindLabel, incomeStatusLabel } from '../../core/formatting/labels';
 import { MoneyPipe } from '../../core/formatting/money.pipe';
 import { AssetsService } from '../../core/services/assets.service';
 import { IncomeService } from '../../core/services/income.service';
@@ -104,6 +100,7 @@ export class IncomePage implements OnInit {
   readonly markPaidVisible = signal(false);
   readonly markingPaidIncome = signal<IncomeItem | null>(null);
   readonly deletingIncomeId = signal<number | null>(null);
+  readonly syncingDividends = signal(false);
 
   readonly kindOptions: SelectOption<IncomeKind>[] = [
     { value: 'DIVIDEND', label: 'Дивиденд' },
@@ -122,7 +119,8 @@ export class IncomePage implements OnInit {
   readonly items = computed<IncomeItem[]>(() => this.data()?.items ?? []);
   readonly isEmpty = computed(() => this.items().length === 0);
   readonly hasFilters = computed(
-    () => this.kind() !== null || this.assetId() !== null || this.from() !== null || this.to() !== null,
+    () =>
+      this.kind() !== null || this.assetId() !== null || this.from() !== null || this.to() !== null,
   );
   readonly listHeading = computed(() =>
     this.status() === 'PAID' ? 'Выплаченные' : 'Ожидаемые купоны',
@@ -138,9 +136,7 @@ export class IncomePage implements OnInit {
       return 'По выбранным фильтрам доходов нет';
     }
 
-    return this.status() === 'PAID'
-      ? 'Выплаченных доходов пока нет'
-      : 'Ожидаемых купонов нет';
+    return this.status() === 'PAID' ? 'Выплаченных доходов пока нет' : 'Ожидаемых купонов нет';
   });
 
   readonly emptyMessage = computed(() => {
@@ -204,6 +200,42 @@ export class IncomePage implements OnInit {
     this.from.set(null);
     this.to.set(null);
     this.load({ reset: true });
+  }
+
+  syncDividends(): void {
+    if (this.syncingDividends()) {
+      return;
+    }
+
+    this.syncingDividends.set(true);
+    this.incomeService
+      .syncDividends()
+      .pipe(
+        finalize(() => this.syncingDividends.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (result) => {
+          if (result.failed > 0) {
+            const prefix = result.updated > 0 ? `Обновлено: ${result.updated}. ` : '';
+            const reason =
+              result.errors[0]?.error ?? `Не удалось обработать активов: ${result.failed}.`;
+            this.notifications.warn(`${prefix}${reason}`);
+          } else {
+            this.notifications.success(`Дивиденды обновлены: ${result.updated}.`);
+          }
+
+          if (this.status() !== 'PAID') {
+            this.status.set('PAID');
+            this.load({ reset: true });
+            return;
+          }
+          this.load();
+        },
+        error: (error: unknown) => {
+          this.notifications.error(mapHttpError(error), 'Не удалось обновить дивиденды');
+        },
+      });
   }
 
   openCreate(): void {

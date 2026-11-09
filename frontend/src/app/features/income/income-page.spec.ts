@@ -10,6 +10,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { ApiError } from '../../core/api/api-error';
 import type {
   AssetListItem,
+  DividendSyncResponse,
   IncomeItem,
   IncomeListResponse,
 } from '../../core/api/models';
@@ -155,6 +156,7 @@ describe('IncomePage', () => {
       'update',
       'markPaid',
       'remove',
+      'syncDividends',
     ]);
     incomes.list.and.callFake((filters) =>
       of(filters?.status === 'EXPECTED' ? EXPECTED_RESPONSE : PAID_RESPONSE),
@@ -170,9 +172,7 @@ describe('IncomePage', () => {
       'error',
     ]);
 
-    confirmation = jasmine.createSpyObj<ConfirmationService>('ConfirmationService', [
-      'confirm',
-    ]);
+    confirmation = jasmine.createSpyObj<ConfirmationService>('ConfirmationService', ['confirm']);
     confirmation.confirm.and.callFake((options) => options.accept?.());
 
     await TestBed.configureTestingModule({
@@ -219,6 +219,7 @@ describe('IncomePage', () => {
     expect(content).toContain('525,00 ₽');
     expect(content).toContain('SBER');
     expect(content).toContain('SU26238RMFS4');
+    expect(content).toContain('21.08.2026');
     expect(element.querySelectorAll('p-table tbody tr').length).toBe(2);
     expect(element.querySelector('p-table table')?.getAttribute('aria-labelledby')).toBe(
       'income-list-title',
@@ -486,6 +487,74 @@ describe('IncomePage', () => {
 
     component.onIncomeStale();
     expect(incomes.list.calls.count()).toBe(callsBefore + 2);
+  });
+
+  it('syncs MOEX dividends and reloads the list', () => {
+    incomes.syncDividends.and.returnValue(
+      of({ assets: 1, updated: 2, failed: 0, amount_total: '100.00', errors: [] }),
+    );
+    const fixture = create();
+    const callsBefore = incomes.list.calls.count();
+
+    fixture.componentInstance.syncDividends();
+    fixture.detectChanges();
+
+    expect(incomes.syncDividends).toHaveBeenCalledWith();
+    expect(notifications.success).toHaveBeenCalledWith('Дивиденды обновлены: 2.');
+    expect(incomes.list.calls.count()).toBe(callsBefore + 1);
+    expect(fixture.componentInstance.syncingDividends()).toBeFalse();
+  });
+
+  it('switches to PAID after syncing dividends from the EXPECTED tab', () => {
+    incomes.syncDividends.and.returnValue(
+      of({ assets: 1, updated: 1, failed: 0, amount_total: '100.00', errors: [] }),
+    );
+    const fixture = create();
+    const component = fixture.componentInstance;
+
+    component.onStatusChange('EXPECTED');
+    component.syncDividends();
+    fixture.detectChanges();
+
+    expect(component.status()).toBe('PAID');
+    expect(incomes.list.calls.mostRecent().args[0]?.status).toBe('PAID');
+  });
+
+  it('warns when MOEX dividend sync has per-asset errors', () => {
+    incomes.syncDividends.and.returnValue(
+      of({
+        assets: 2,
+        updated: 1,
+        failed: 1,
+        amount_total: '50.00',
+        errors: [{ asset_id: 2, secid: 'GAZP', error: 'MOEX недоступен' }],
+      }),
+    );
+    const fixture = create();
+
+    fixture.componentInstance.syncDividends();
+    fixture.detectChanges();
+
+    expect(notifications.warn).toHaveBeenCalledWith('Обновлено: 1. MOEX недоступен');
+  });
+
+  it('keeps sync loading until the request completes', () => {
+    const pending = new Subject<DividendSyncResponse>();
+    incomes.syncDividends.and.returnValue(pending.asObservable());
+    const fixture = create();
+
+    fixture.componentInstance.syncDividends();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.syncingDividends()).toBeTrue();
+    fixture.componentInstance.syncDividends();
+    expect(incomes.syncDividends).toHaveBeenCalledTimes(1);
+
+    pending.next({ assets: 1, updated: 0, failed: 0, amount_total: '0.00', errors: [] });
+    pending.complete();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.syncingDividends()).toBeFalse();
   });
 
   it('confirms deletion and reloads after 204', () => {

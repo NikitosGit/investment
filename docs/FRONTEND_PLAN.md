@@ -781,6 +781,8 @@ frontend/src/app/layout/shell/**        # существующий глобал�
 - [x] Редактирование EXPECTED: только note/record_date; не показывать редактирование суммы/даты, если backend их запрещает.
 - [x] Удаление дохода с confirm; EXPECTED — предупреждение, что MOEX может синхронизировать снова.
 - [x] Overdue badge для `is_overdue=true`.
+- [x] Кнопка «Обновить дивиденды» → `POST /api/income/dividends/sync`; после успеха reload и переход на вкладку PAID.
+- [x] Колонка «Дата реестра» в таблице доходов.
 - [x] EmptyState для каждой вкладки; ErrorState с retry.
 
 **Files/areas**
@@ -798,6 +800,7 @@ frontend/src/app/shared/ui/stat-card/**
 - `POST /api/income`
 - `PATCH /api/income/{income_id}`
 - `POST /api/income/{income_id}/mark-paid`
+- `POST /api/income/dividends/sync?asset_id=`
 - `DELETE /api/income/{income_id}`
 - `GET /api/assets` (для select)
 
@@ -810,7 +813,8 @@ frontend/src/app/shared/ui/stat-card/**
 - [x] Mark-paid переводит EXPECTED в PAID; повторный вызов показывает 409.
 - [x] Редактирование суммы PAID обновляет `amount_per_unit`.
 - [x] Удаление работает; overdue отображается.
-- [x] Нет клиентского расчёта суммы купона.
+- [x] Кнопка «Обновить дивиденды» загружает выплаты и показывает сводку/ошибки провайдера.
+- [x] Нет клиентского расчёта суммы купона или дивиденда.
 
 **Tests**
 

@@ -2,6 +2,15 @@
   title="Доходы"
   subtitle="Выплаченные дивиденды и купоны, а также ожидаемые поступления."
 >
+  <p-button
+    label="Обновить дивиденды"
+    icon="pi pi-refresh"
+    severity="secondary"
+    [outlined]="true"
+    [loading]="syncingDividends()"
+    [disabled]="syncingDividends()"
+    (onClick)="syncDividends()"
+  />
   <p-button label="Добавить доход" icon="pi pi-plus" (onClick)="openCreate()" />
 </app-page-header>
 
@@ -28,9 +37,7 @@
     <section class="income__totals" aria-labelledby="income-totals-title">
       <header class="income__totals-head">
         <h2 id="income-totals-title">Итоги</h2>
-        <p class="income__hint">
-          По всему портфелю · не зависят от выбранной вкладки и фильтров.
-        </p>
+        <p class="income__hint">По всему портфелю · не зависят от выбранной вкладки и фильтров.</p>
       </header>
 
       <div class="income__cards">
@@ -177,12 +184,13 @@
             [scrollable]="true"
             size="small"
             styleClass="income-table"
-            [tableStyle]="{ 'min-width': '880px' }"
+            [tableStyle]="{ 'min-width': '980px' }"
             [pt]="{ table: { 'aria-labelledby': 'income-list-title' } }"
           >
             <ng-template pTemplate="header">
               <tr>
                 <th scope="col">Дата выплаты</th>
+                <th scope="col">Дата реестра</th>
                 <th scope="col">Тикер</th>
                 <th scope="col">Тип</th>
                 <th scope="col">Статус</th>
@@ -202,6 +210,7 @@
                     <p-tag value="Просрочен" severity="warn" [rounded]="true" />
                   }
                 </td>
+                <td class="income__date">{{ income.record_date | date }}</td>
                 <td>
                   <a class="income__asset-link" [routerLink]="['/assets', income.asset_id]">
                     {{ income.asset_secid }}

@@ -1,0 +1,48 @@
+{
+  "data": {
+    "instrument": {
+      "ticker": "SBER",
+      "isin": "RU0009029540",
+      "asset_class": "stock"
+    },
+    "events": [
+      {
+        "ticker": "SBER",
+        "period": "2025",
+        "amount": "34.84",
+        "currency": "RUB",
+        "record_date": "2025-07-18",
+        "payment_date": null,
+        "status": "paid"
+      },
+      {
+        "ticker": "SBER",
+        "period": "2024",
+        "amount": "33.30",
+        "currency": "RUB",
+        "record_date": "2024-07-11",
+        "payment_date": "2024-07-31",
+        "status": "paid"
+      },
+      {
+        "ticker": "SBER",
+        "period": "2026",
+        "amount": "37.64",
+        "currency": "RUB",
+        "record_date": "2026-07-20",
+        "payment_date": null,
+        "status": "paid"
+      },
+      {
+        "ticker": "SBER",
+        "period": "2027",
+        "amount": "20.00",
+        "currency": "RUB",
+        "record_date": "2027-07-01",
+        "payment_date": null,
+        "status": "announced"
+      }
+    ]
+  },
+  "source": "tradealmanac"
+}

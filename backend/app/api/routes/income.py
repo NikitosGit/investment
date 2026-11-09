@@ -6,10 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import DbSession
+from app.api.deps import DbSession, DividendsDep
 from app.core.enums import IncomeKind, IncomeStatus
 from app.db.models.income import Income
 from app.schemas.income import (
+    DividendSyncResponse,
     IncomeCreateIn,
     IncomeItem,
     IncomeListResponse,
@@ -17,7 +18,7 @@ from app.schemas.income import (
     IncomeUpdateIn,
     MarkPaidIn,
 )
-from app.services import income_service
+from app.services import dividend_service, income_service
 
 router = APIRouter(prefix="/income", tags=["income"])
 
@@ -51,6 +52,26 @@ def list_incomes(
         items=[IncomeItem.from_view(view) for view in views],
         totals=IncomeTotalsOut.from_totals(income_service.totals(session)),
     )
+
+
+@router.post(
+    "/dividends/sync",
+    response_model=DividendSyncResponse,
+    summary="Обновить выплаченные дивиденды",
+)
+def sync_dividends(
+    session: DbSession,
+    client: DividendsDep,
+    asset_id: Annotated[int | None, Query()] = None,
+) -> DividendSyncResponse:
+    """Recalculate paid dividends from the configured dividend source.
+
+    Each dividend's quantity is the replayed portfolio position on its registry
+    close date. Existing source rows are updated; manual dividends are preserved.
+    """
+
+    result = dividend_service.sync_all_dividends(session, client, asset_id=asset_id)
+    return DividendSyncResponse.from_result(result)
 
 
 @router.post(

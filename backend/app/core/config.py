@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     moex_retries: int = Field(default=3, ge=1, le=10)
     moex_user_agent: str = "investment-tracker/0.1"
 
+    tradealmanac_base_url: str = "https://tradealmanac.com/api/public/v1"
+    tradealmanac_api_key: str = ""
+    tradealmanac_timeout_seconds: float = Field(default=10.0, gt=0)
+    tradealmanac_retries: int = Field(default=2, ge=1, le=10)
+    tradealmanac_user_agent: str = "investment-tracker/0.1"
+
     quote_refresh_enabled: bool = True
     quote_refresh_hour: int = Field(default=19, ge=0, le=23)
     quote_refresh_minute: int = Field(default=5, ge=0, le=59)

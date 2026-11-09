@@ -228,6 +228,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/income/dividends/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Обновить выплаченные дивиденды
+         * @description Recalculate paid dividends from the configured dividend source.
+         *
+         *     Each dividend's quantity is the replayed portfolio position on its registry
+         *     close date. Existing source rows are updated; manual dividends are preserved.
+         */
+        post: operations["sync_dividends_api_income_dividends_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/income/{income_id}": {
         parameters: {
             query?: never;
@@ -656,6 +679,38 @@ export interface components {
          * @enum {string}
          */
         DataSource: "MOEX" | "MANUAL";
+        /**
+         * DividendSyncErrorOut
+         * @description One asset that failed during a dividend synchronization.
+         */
+        DividendSyncErrorOut: {
+            /** Asset Id */
+            asset_id: number;
+            /** Secid */
+            secid: string;
+            /** Error */
+            error: string;
+        };
+        /**
+         * DividendSyncResponse
+         * @description Summary of a dividend synchronization.
+         *
+         *     ``updated`` counts created and recalculated dividends. The amount is the
+         *     sum of the quantities on their registry close dates multiplied by the
+         *     dividend per share.
+         */
+        DividendSyncResponse: {
+            /** Assets */
+            assets: number;
+            /** Updated */
+            updated: number;
+            /** Failed */
+            failed: number;
+            /** Amount Total */
+            amount_total: string;
+            /** Errors */
+            errors: components["schemas"]["DividendSyncErrorOut"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1577,6 +1632,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IncomeItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_dividends_api_income_dividends_sync_post: {
+        parameters: {
+            query?: {
+                asset_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DividendSyncResponse"];
                 };
             };
             /** @description Validation Error */

@@ -23,6 +23,7 @@ from app.core.logging import configure_logging, reset_request_id, set_request_id
 from app.db.session import SessionLocal, engine
 from app.jobs.scheduler import shutdown_scheduler, start_scheduler
 from app.providers.moex.client import MoexClient
+from app.providers.tradealmanac.client import TradeAlmanacClient
 from app.services import portfolio_service
 
 logger = logging.getLogger(__name__)
@@ -133,12 +134,15 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     _ensure_portfolio()
     moex_client = MoexClient.from_settings(settings)
     application.state.moex = moex_client
+    tradealmanac_client = TradeAlmanacClient.from_settings(settings)
+    application.state.tradealmanac = tradealmanac_client
     application.state.scheduler = start_scheduler(settings)
     try:
         yield
     finally:
         logger.info("Shutting down investment tracker")
         shutdown_scheduler(getattr(application.state, "scheduler", None))
+        tradealmanac_client.close()
         moex_client.close()
         engine.dispose()
 

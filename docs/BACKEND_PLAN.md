@@ -199,15 +199,21 @@ backend/
 │   │   ├── operation_service.py
 │   │   ├── position_service.py
 │   │   ├── income_service.py
+│   │   ├── dividend_service.py  # автозагрузка выплаченных дивидендов
 │   │   ├── quote_service.py
 │   │   ├── dashboard_service.py
 │   │   ├── snapshot_service.py
 │   │   ├── backup_service.py
 │   │   └── settings_service.py
 │   ├── providers/
-│   │   └── moex/
+│   │   ├── dividends.py         # общий DividendInfo / DividendSource
+│   │   ├── moex/
+│   │   │   ├── client.py
+│   │   │   ├── schemas.py
+│   │   │   ├── mapper.py
+│   │   │   └── errors.py
+│   │   └── tradealmanac/
 │   │       ├── client.py
-│   │       ├── schemas.py
 │   │       ├── mapper.py
 │   │       └── errors.py
 │   ├── jobs/
@@ -250,6 +256,12 @@ MOEX_BASE_URL=https://iss.moex.com/iss
 MOEX_TIMEOUT_SECONDS=10
 MOEX_RETRIES=3
 MOEX_USER_AGENT=investment-tracker/0.1
+
+TRADEALMANAC_BASE_URL=https://tradealmanac.com/api/public/v1
+TRADEALMANAC_API_KEY=
+TRADEALMANAC_TIMEOUT_SECONDS=10
+TRADEALMANAC_RETRIES=2
+TRADEALMANAC_USER_AGENT=investment-tracker/0.1
 
 QUOTE_REFRESH_ENABLED=true
 QUOTE_REFRESH_HOUR=19
@@ -790,6 +802,35 @@ GET /iss/securities/{secid}/bondization.json?iss.meta=off
 
 При повторном добавлении `(secid, board)` — `409 ASSET_ALREADY_EXISTS`.
 
+### 7.8 Дивиденды через TradeAlmanac
+
+Публичный MOEX ISS с 2026 года отдает дивиденды только подписчикам: endpoint
+`/iss/securities/{secid}/dividends.json` возвращает карточку бумаги без таблицы
+`dividends`. Выплаченные дивиденды загружаются из публичного API TradeAlmanac.
+
+```http
+GET https://tradealmanac.com/api/public/v1/dividends/{ticker}
+Authorization: Bearer {TRADEALMANAC_API_KEY}
+```
+
+Правила:
+
+- Берутся только события `events[*].status = "paid"`.
+- `record_date` — дата закрытия реестра; количество бумаг вычисляется replay-ем
+  операций на эту дату, а не по текущей позиции.
+- `amount` — дивиденд на одну бумагу; `currency` должен быть RUB.
+- `payment_date` используется как `pay_date`, если присутствует; иначе
+  `pay_date = record_date`.
+- Запись создается как `PAID` с `external_id =
+  tradealmanac:dividend:{secid}:{record_date}`.
+- Повторная синхронизация пересчитывает существующие записи; ручные дивиденды
+  за ту же дату не перезаписываются и не дублируются.
+- Ответ `404` означает отсутствие бумаги у провайдера и не создает запись.
+- Ошибки `401/403`, `429`, `5xx` и таймауты обрабатываются retry и попадают в
+  `errors` конкретного актива, не прерывая синхронизацию остальных.
+- Без `TRADEALMANAC_API_KEY` endpoint возвращает
+  `503 DIVIDEND_SOURCE_NOT_CONFIGURED`.
+
 ## 8. API-контракт
 
 Базовый префикс: `/api`.
@@ -1045,7 +1086,20 @@ GET /iss/securities/{secid}/bondization.json?iss.meta=off
 | `POST` | `/api/income` | Добавить фактический дивиденд/купон |
 | `PATCH` | `/api/income/{id}` | Изменить запись |
 | `POST` | `/api/income/{id}/mark-paid` | Подтвердить ожидаемый купон |
+| `POST` | `/api/income/dividends/sync?asset_id=` | Загрузить выплаченные дивиденды из TradeAlmanac |
 | `DELETE` | `/api/income/{id}` | Удалить запись |
+
+`POST /api/income/dividends/sync` возвращает:
+
+```json
+{
+  "assets": 1,
+  "updated": 2,
+  "failed": 0,
+  "amount_total": "2174.40",
+  "errors": []
+}
+```
 
 `GET /api/income?status=PAID`:
 
@@ -1306,6 +1360,9 @@ GET /iss/securities/{secid}/bondization.json?iss.meta=off
 | 422 | `VALIDATION_ERROR` | Ошибка Pydantic |
 | 502 | `MOEX_UNAVAILABLE` | MOEX недоступен |
 | 502 | `MOEX_PARSE_ERROR` | Неожиданный ответ MOEX |
+| 503 | `DIVIDEND_SOURCE_NOT_CONFIGURED` | Не задан ключ TradeAlmanac |
+| 502 | `DIVIDEND_SOURCE_UNAUTHORIZED` | TradeAlmanac отклонил ключ |
+| 502 | `DIVIDEND_SOURCE_UNAVAILABLE` | TradeAlmanac недоступен или вернул ошибку |
 | 500 | `INTERNAL_ERROR` | Непредвиденная ошибка |
 
 ## 9. Сервисы и модули
@@ -1383,6 +1440,22 @@ GET /iss/securities/{secid}/bondization.json?iss.meta=off
 - `get_bondization(secid)`.
 - Внутри: retry, timeout, rate limit, парсинг.
 - Не работает с БД.
+
+### `TradeAlmanacClient`
+
+- `get_dividends(secid)` — `GET /api/public/v1/dividends/{ticker}`.
+- Bearer-авторизация, ретраи на 429/5xx/таймаут, обработка 401/403.
+- Возвращает общий `DividendInfo`; не работает с БД.
+- `DividendSource` protocol в `app/providers/dividends.py` позволяет заменить
+  источник без изменения `dividend_service`.
+
+### `DividendService`
+
+- `sync_dividends(session, source, asset)` — синхронизация одного актива,
+  транзакцией владеет вызывающий.
+- `sync_all_dividends(session, source, asset_id=None)` — пакетная
+  синхронизация активных акций с независимым commit по каждому активу.
+- `quantity_on(session, asset_id, on_date)` — replay позиции на дату реестра.
 
 ### `SettingsService`
 

@@ -52,6 +52,11 @@ curl http://127.0.0.1:8000/api/health
 | `MOEX_TIMEOUT_SECONDS` | Таймаут запроса к MOEX, сек | `10` |
 | `MOEX_RETRIES` | Число повторов при сбое MOEX | `3` |
 | `MOEX_USER_AGENT` | User-Agent для MOEX | `investment-tracker/0.1` |
+| `TRADEALMANAC_BASE_URL` | Базовый URL публичного API TradeAlmanac | `https://tradealmanac.com/api/public/v1` |
+| `TRADEALMANAC_API_KEY` | API-ключ TradeAlmanac для дивидендов | — |
+| `TRADEALMANAC_TIMEOUT_SECONDS` | Таймаут запроса к TradeAlmanac, сек | `10` |
+| `TRADEALMANAC_RETRIES` | Число повторов при сбое TradeAlmanac | `2` |
+| `TRADEALMANAC_USER_AGENT` | User-Agent для TradeAlmanac | `investment-tracker/0.1` |
 | `QUOTE_REFRESH_ENABLED` | Master switch автоматического обновления котировок | `true` |
 | `QUOTE_REFRESH_HOUR` | Час ежедневного обновления (локальная таймзона) | `19` |
 | `QUOTE_REFRESH_MINUTE` | Минута ежедневного обновления | `5` |
@@ -101,7 +106,13 @@ Seed не обращается к сети и создает:
 - Операции: `GET/POST /api/operations`, `PATCH/DELETE /api/operations/{operation_id}`.
 - Позиции: `GET /api/positions`.
 - Доходы: `GET/POST /api/income`, `PATCH/DELETE /api/income/{income_id}`,
-  `POST /api/income/{income_id}/mark-paid`.
+  `POST /api/income/{income_id}/mark-paid`,
+  `POST /api/income/dividends/sync?asset_id=`.
+  Синхронизация дивидендов берет выплаты из публичного API TradeAlmanac
+  (`/api/public/v1/dividends/{ticker}`) и считает количество бумаг на дату
+  закрытия реестра; ручные дивиденды за ту же дату не перезаписываются.
+  Для работы нужен `TRADEALMANAC_API_KEY`. Без ключа endpoint вернет 503
+  `DIVIDEND_SOURCE_NOT_CONFIGURED`.
 - Котировки: `GET /api/quotes/{asset_id}/history?period=`,
   `POST /api/quotes/refresh`, `POST /api/quotes/manual`.
 - Дашборд и история: `GET /api/dashboard?period=1M|3M|1Y|ALL`,

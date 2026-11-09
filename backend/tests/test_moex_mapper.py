@@ -12,6 +12,7 @@ from app.providers.moex.mapper import (
     get_field,
     parse_bondization,
     parse_current_quote,
+    parse_dividends,
     parse_history,
     parse_search_results,
     parse_security_info,
@@ -391,6 +392,40 @@ def test_history_prefers_close_and_falls_back_to_legal(load_fixture: Any) -> Non
         (date(2026, 1, 10), 100_000_000),
         (date(2026, 1, 11), 101_000_000),
     ]
+
+
+def test_dividends_parse_registry_date_and_value(load_fixture: Any) -> None:
+    dividends = parse_dividends(load_fixture("moex", "dividends_sber.json"))
+
+    assert len(dividends) == 6
+    assert dividends[-1].secid == "SBER"
+    assert dividends[-1].record_date == date(2025, 7, 18)
+    assert dividends[-1].amount_per_unit_micro == 34_840_000
+    assert dividends[-1].currency == "RUB"
+
+
+def test_dividends_skip_invalid_rows_and_keep_last_duplicate() -> None:
+    payload = {
+        "dividends": {
+            "columns": ["secid", "registryclosedate", "value", "currencyid"],
+            "data": [
+                ["SBER", "2025-07-18", 10, "SUR"],
+                ["SBER", "2025-07-18", 12.5, "RUB"],
+                ["SBER", "not-a-date", 99, "RUB"],
+                ["SBER", "2025-08-01", None, "RUB"],
+            ],
+        }
+    }
+
+    dividends = parse_dividends(payload)
+
+    assert len(dividends) == 1
+    assert dividends[0].record_date == date(2025, 7, 18)
+    assert dividends[0].amount_per_unit_micro == 12_500_000
+
+
+def test_dividends_empty_without_table() -> None:
+    assert parse_dividends({}) == []
 
 
 def test_bondization_parses_coupons_and_amortizations(load_fixture: Any) -> None:
