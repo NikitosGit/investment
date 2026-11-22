@@ -33,15 +33,19 @@ def sync_bondization(
     bondization: Bondization,
     *,
     portfolio_id: int,
+    include_coupons: bool = True,
 ) -> None:
     """Upsert amortizations and upcoming expected coupons for a bond.
 
     ``portfolio_id`` is supplied by the caller so synchronization never
     commits (or creates) a portfolio in the middle of a transaction.
+    ``include_coupons=False`` keeps ``income`` untouched, which is required by
+    the broker import: it only imports deals and must not create coupons.
     """
 
     _sync_amortizations(session, asset, bondization)
-    _sync_coupons(session, asset, bondization, portfolio_id=portfolio_id)
+    if include_coupons:
+        _sync_coupons(session, asset, bondization, portfolio_id=portfolio_id)
     session.flush()
 
 

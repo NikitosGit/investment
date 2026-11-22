@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.enums import AssetType, DataSource, OperationType, PriceType
+from app.core.enums import AssetType, DataSource, OperationSource, OperationType, PriceType
 from app.core.errors import AppError, ErrorCode
 from app.core.time import today_local
 from app.db.models.asset import Asset
@@ -93,6 +93,33 @@ def _buy(
     session: Session, asset: Asset, *, quantity: int, price: Decimal, trade_date: date
 ) -> Operation:
     return _create_op(session, asset, trade_date=trade_date, quantity=quantity, price=price)
+
+
+def _adjust(
+    session: Session,
+    asset: Asset,
+    *,
+    operation_type: OperationType,
+    quantity: int,
+    trade_date: date = date(2026, 1, 12),
+) -> Operation:
+    """Insert an import-only adjustment directly, bypassing manual CRUD."""
+
+    portfolio = _portfolio(session)
+    operation = Operation(
+        portfolio_id=portfolio.id,
+        asset_id=asset.id,
+        type=operation_type,
+        trade_date=trade_date,
+        quantity=quantity,
+        price_micro=1,
+        input_price_micro=1,
+        input_price_type=PriceType.RUB,
+        source=OperationSource.BROKER,
+    )
+    session.add(operation)
+    session.commit()
+    return operation
 
 
 def test_backdated_buy_recalculates_later_sell(db_session: Session) -> None:
@@ -354,6 +381,179 @@ def test_stale_quote_is_flagged(db_session: Session) -> None:
     assert view.is_stale is True
     assert view.price_source == "MOEX"
     assert view.market_value_kopecks == 12_000
+
+
+def test_adjust_in_adds_quantity_without_changing_cost(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    _create_op(db_session, asset, quantity=4, price=Decimal("100"))
+    _adjust(db_session, asset, operation_type=OperationType.ADJUST_IN, quantity=36)
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert state.quantity == 40
+    assert state.cost_kopecks == 40_000
+    assert state.avg_price_micro == 10_000_000
+
+
+def test_adjust_out_removes_quantity_without_releasing_cost(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    _create_op(db_session, asset, quantity=10, price=Decimal("100"))
+    _adjust(db_session, asset, operation_type=OperationType.ADJUST_OUT, quantity=5)
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert state.quantity == 5
+    assert state.cost_kopecks == 100_000
+    assert state.avg_price_micro == 200_000_000
+
+
+def test_partial_adjust_out_on_bond_preserves_face_basis(
+    db_session: Session,
+) -> None:
+    asset = _add_asset(
+        db_session,
+        asset_type=AssetType.BOND,
+        face_value_kopecks=100_000,
+    )
+    _create_op(db_session, asset, quantity=10, price=Decimal("100"))
+    before = position_service.validate_operation_sequence(db_session, asset.id)
+    assert before.avg_face_value_kopecks == 100_000
+
+    _adjust(db_session, asset, operation_type=OperationType.ADJUST_OUT, quantity=4)
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+    assert state.quantity == 6
+    assert state.cost_kopecks == 100_000
+    # The face basis (10 * 100_000) is untouched, so per-unit face grows.
+    assert state.avg_face_value_kopecks == 166_667
+
+
+def test_adjust_out_to_zero_resets_cost_and_face_basis(db_session: Session) -> None:
+    asset = _add_asset(
+        db_session,
+        asset_type=AssetType.BOND,
+        face_value_kopecks=100_000,
+    )
+    _create_op(db_session, asset, quantity=10, price=Decimal("100"))
+    before = position_service.validate_operation_sequence(db_session, asset.id)
+    assert before.avg_face_value_kopecks == 100_000
+
+    _adjust(db_session, asset, operation_type=OperationType.ADJUST_OUT, quantity=10)
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert (state.quantity, state.cost_kopecks, state.avg_price_micro) == (0, 0, 0)
+    assert state.avg_face_value_kopecks is None
+
+
+def test_adjust_out_above_available_is_rejected(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    _create_op(db_session, asset, quantity=10, price=Decimal("100"))
+    _adjust(db_session, asset, operation_type=OperationType.ADJUST_OUT, quantity=11)
+
+    with pytest.raises(AppError) as exc_info:
+        position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert exc_info.value.code == ErrorCode.INSUFFICIENT_QUANTITY
+
+
+def test_manual_create_rejects_adjustment_types(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+
+    with pytest.raises(AppError) as exc_info:
+        _create_op(
+            db_session,
+            asset,
+            operation_type=OperationType.ADJUST_IN,
+            quantity=1,
+        )
+
+    assert exc_info.value.code == ErrorCode.BAD_REQUEST
+    assert "импорт" in exc_info.value.message
+    assert position_service.validate_operation_sequence(db_session, asset.id).quantity == 0
+
+
+def test_replay_with_buy_adjust_in_and_adjust_out(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    _create_op(
+        db_session,
+        asset,
+        quantity=10,
+        price=Decimal("100"),
+        trade_date=date(2026, 1, 10),
+    )
+    _adjust(
+        db_session,
+        asset,
+        operation_type=OperationType.ADJUST_IN,
+        quantity=5,
+        trade_date=date(2026, 1, 11),
+    )
+    _adjust(
+        db_session,
+        asset,
+        operation_type=OperationType.ADJUST_OUT,
+        quantity=3,
+        trade_date=date(2026, 1, 12),
+    )
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert state.quantity == 12
+    assert state.cost_kopecks == 100_000
+    assert state.avg_price_micro == 83_333_333
+
+
+def test_sell_after_adjust_in_releases_proportional_cost(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    _create_op(db_session, asset, quantity=10, price=Decimal("100"))
+    _adjust(
+        db_session,
+        asset,
+        operation_type=OperationType.ADJUST_IN,
+        quantity=5,
+        trade_date=date(2026, 1, 11),
+    )
+    _create_op(
+        db_session,
+        asset,
+        operation_type=OperationType.SELL,
+        quantity=5,
+        price=Decimal("120"),
+        trade_date=date(2026, 1, 12),
+    )
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert state.quantity == 10
+    # round(100000 * 5 / 15) = 33 333 kopecks released, 66 667 remain.
+    assert state.cost_kopecks == 66_667
+
+
+def test_sell_after_adjust_out_releases_proportional_cost(db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    _create_op(db_session, asset, quantity=10, price=Decimal("100"))
+    _adjust(
+        db_session,
+        asset,
+        operation_type=OperationType.ADJUST_OUT,
+        quantity=5,
+        trade_date=date(2026, 1, 11),
+    )
+    _create_op(
+        db_session,
+        asset,
+        operation_type=OperationType.SELL,
+        quantity=2,
+        price=Decimal("120"),
+        trade_date=date(2026, 1, 12),
+    )
+
+    state = position_service.validate_operation_sequence(db_session, asset.id)
+
+    assert state.quantity == 3
+    # round(100000 * 2 / 5) = 40 000 kopecks released, 60 000 remain.
+    assert state.cost_kopecks == 60_000
 
 
 def test_invalid_stored_history_is_rejected(db_session: Session) -> None:

@@ -12,7 +12,7 @@ RUB.
 - **Frontend:** Angular 20, PrimeNG, Chart.js.
 - **Внешние данные:** MOEX ISS для поиска, котировок и купонов; TradeAlmanac для
   выплаченных дивидендов.
-- **Документ обновлён:** 2026-11-15.
+- **Документ обновлён:** 2026-11-22.
 
 ## Содержание
 
@@ -48,6 +48,29 @@ RUB.
   replay-ем операций.
 - Запрещена продажа больше доступного остатка.
 - Поддержан учёт амортизации облигаций и исторического номинала на дату сделки.
+
+### Импорт брокерских отчётов
+
+- Импорт истории сделок `BUY/SELL` из XLSX-отчёта Т-Банка (раздел 1.1).
+- Preview без записи в БД: сделки, дубли, пропуски, сопоставление активов и
+  сверка остатков 3.1 по ISIN.
+- Ручной маппинг неизвестных тикеров по локальным активам с сохранением
+  алиасов; поиск MOEX в маппинге — после merge.
+- Импорт цепочкой от года открытия счёта; идемпотентность по номеру сделки.
+  Реальный импорт 2022–2026 выполнен 2026-11-22: 477 операций, фонды остаются
+  вне приложения, котировки ожидают `quotes/refresh`.
+- Экран `/import` доступен из sidebar, «Портфеля» и «Настроек»; есть CLI и API
+  `POST /api/imports/broker/preview|commit`.
+- Фонды `TQTF`/ПАИ/ETF/БПИФ пропускаются без FUND-типа; РЕПО/внебиржевые/СПБ
+  импортируются как обычные `BUY/SELL` при резолве кода/ISIN.
+- Корпоративные действия, сплиты, конвертации и переводы закрываются
+  `ADJUST_IN/ADJUST_OUT` из 3.1 и меняют только количество, не cost basis.
+  `income` при импорте не меняется.
+- `allow_skips` пропускает также parser/deal-ошибки, ошибки корректировок,
+  сбои MOEX/bondization и неразрешённые коды.
+- Серверные лимиты XLSX: 20 МБ upload, 200 МБ ZIP, 10k строк, 256 колонок,
+  20k merged-диапазонов, 5M merged-клеток, 32 МБ XML.
+  Подробнее — [`BROKER_IMPORT.md`](BROKER_IMPORT.md).
 
 ### Котировки
 
@@ -100,8 +123,9 @@ RUB.
 │  ├── SQLAlchemy 2 + Alembic              │
 │  └── providers                           │
 │      ├── MOEX ISS (httpx)                │
-│      └── TradeAlmanac (официальный       │
-│          Python-пакет tradealmanac)      │
+│      ├── TradeAlmanac (официальный       │
+│      │   Python-пакет tradealmanac)      │
+│      └── Broker XLSX (Т-Банк, openpyxl)  │
 └────────────────────┬─────────────────────┘
                      │
                 ┌────▼────┐
@@ -122,9 +146,9 @@ Frontend не обращается к внешним API напрямую и н�
 │   │   ├── core/         # конфигурация, ошибки, деньги, время
 │   │   ├── db/           # SQLAlchemy-модели и миграции
 │   │   ├── jobs/         # планировщик и ежедневный refresh
-│   │   ├── providers/    # MOEX ISS и TradeAlmanac
+│   │   ├── providers/    # MOEX ISS, TradeAlmanac и парсер брокерских XLSX
 │   │   ├── schemas/      # Pydantic-контракты API
-│   │   ├── scripts/      # seed и backup CLI
+│   │   ├── scripts/      # seed, backup, импорт отчёта, сброс базы
 │   │   └── services/     # бизнес-логика
 │   ├── data/             # SQLite и резервные копии (gitignored)
 │   ├── tests/            # pytest + respx
@@ -133,12 +157,13 @@ Frontend не обращается к внешним API напрямую и н�
 ├── frontend/
 │   └── src/app/
 │       ├── core/         # API-клиент, модели, форматирование
-│       ├── features/     # dashboard, portfolio, asset, income, settings
+│       ├── features/     # dashboard, portfolio, asset, income, import, settings
 │       ├── layout/       # shell и навигация
 │       └── shared/       # общие UI-компоненты
 ├── docs/                 # планы, прогресс, handoff и этот обзор
 ├── dist/                 # production-сборка frontend (gitignored)
 ├── start.ps1             # сборка и запуск на одном порту
+├── verify.ps1            # ruff, pytest, frontend tests и build
 └── PLAN.md               # исходный план продукта
 ```
 
@@ -287,6 +312,7 @@ python -m uv run python -m app.scripts.seed_demo
 | `quote` | Кэш дневных котировок |
 | `bond_amortization` | График амортизации облигаций |
 | `portfolio_snapshot` | Ежедневная стоимость и доход |
+| `broker_asset_alias` | Соответствие кода брокера и локального актива |
 | `app_setting` | Настройки обновления и дашборда |
 
 Позиции и итоги не дублируются в отдельных таблицах: они рассчитываются из
@@ -307,6 +333,7 @@ python -m uv run python -m app.scripts.seed_demo
 | Котировки | `GET /api/quotes/{id}/history`, `POST /api/quotes/refresh`, `POST /api/quotes/manual` |
 | Дашборд | `GET /api/dashboard`, `GET /api/snapshots` |
 | Настройки | `GET/PATCH /api/settings` |
+| Импорт отчётов | `POST /api/imports/broker/preview`, `POST /api/imports/broker/commit` |
 | Backup/export | `POST /api/backup`, `GET /api/export?format=json\|csv` |
 
 Полные контракты:
@@ -336,14 +363,32 @@ npm run build
 ```
 
 Тесты backend не ходят в реальную сеть: MOEX и TradeAlmanac-клиенты замоканы,
-парсинг проверяется на фикстурах. Frontend-тесты используют
-`HttpTestingController`.
+парсинг проверяется на обезличенных фикстурах. Frontend-тесты используют
+`HttpTestingController`. Текущее состояние: **788 backend**, **298 frontend**;
+`ruff` и `npm run build` чистые.
+
+Все проверки одной командой из корня репозитория:
+
+```powershell
+.\verify.ps1                 # backend + frontend
+.\verify.ps1 -BackendOnly    # ruff + pytest
+.\verify.ps1 -FrontendOnly   # test:ci + build
+```
+
+`verify.ps1` сам подбирает `CHROME_BIN` (Edge/Chrome), не трогает реальную БД
+и не коммитит изменения. Для быстрой проверки без тестов/сборки есть
+`-SkipTests` и `-SkipBuild`.
 
 ## Документация
 
 | Документ | О чём |
 |---|---|
 | [`PLAN.md`](../PLAN.md) | Исходный продуктовый план и границы MVP |
+| [`BROKER_IMPORT.md`](BROKER_IMPORT.md) | Импорт сделок из отчёта Т-Банка: UI, API, CLI, ограничения |
+| [`BROKER_IMPORT_PLAN.md`](BROKER_IMPORT_PLAN.md) | План и принятые решения по импорту брокерских отчётов |
+| [`BROKER_IMPORT_PROGRESS.md`](BROKER_IMPORT_PROGRESS.md) | Прогресс импорта, review-отчёты и известные долги |
+| [`BROKER_IMPORT_FINAL.md`](reviews/BROKER_IMPORT_FINAL.md) | Финальный review фичи и закрытие Required |
+| [`BROKER_IMPORT_PHASE6*.md`](reviews/BROKER_IMPORT_PHASE6A.md) | Review Phase 6a/6b/UI/6c: adjustments, РЕПО/СПБ, фонды, реальный импорт |
 | [`BACKEND_PLAN.md`](BACKEND_PLAN.md) | Детальный backend-план, модели, API, расчёты |
 | [`BACKEND_PROGRESS.md`](BACKEND_PROGRESS.md) | История выполнения backend и результаты ревью |
 | [`FRONTEND_PLAN.md`](FRONTEND_PLAN.md) | План и чек-листы frontend |
@@ -361,5 +406,11 @@ npm run build
 - История графика начинается с первой доступной операции/котировки.
 - Для дивидендов нужен ключ TradeAlmanac; лимиты провайдера — 60 запросов в
   минуту и 1000 в сутки на ключ.
+- Импорт отчётов поддерживает только Т-Банк и XLSX: фонды, доходы и раздел 2 не
+  импортируются; РЕПО/СПБ идут как обычные `BUY/SELL`, корпоративные действия
+  закрываются quantity-only `ADJUST_IN/OUT`; `income` не меняется; отката
+  импорта нет, нужен backup. Один файл за раз, цепочка — от года открытия
+  счёта. Маппинг — только локальные активы; лимиты XLSX — в
+  [`BROKER_IMPORT.md`](BROKER_IMPORT.md).
 - Приложение слушает только `127.0.0.1` и не предназначено для публикации в
   интернет без добавления авторизации.

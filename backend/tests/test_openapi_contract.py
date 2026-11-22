@@ -31,6 +31,8 @@ EXPECTED_OPERATIONS = {
     "/api/settings": {"get", "patch"},
     "/api/backup": {"post"},
     "/api/export": {"get"},
+    "/api/imports/broker/preview": {"post"},
+    "/api/imports/broker/commit": {"post"},
 }
 
 REQUIRED_SCHEMAS = {
@@ -44,6 +46,12 @@ REQUIRED_SCHEMAS = {
     "BackupResponse",
     "SnapshotListResponse",
     "ValidationError",
+    "BrokerImportPreviewOut",
+    "BrokerImportCommitOut",
+    "BrokerImportCountsOut",
+    "BrokerDealOut",
+    "BrokerAssetOut",
+    "BrokerChainRowOut",
 }
 
 MONEY_FIELDS = (
@@ -69,6 +77,7 @@ STRING_MONEY_FIELDS = {
     "OperationResponse": ("input_price", "price_rub"),
     "AssetDetail": ("initial_face_value", "current_face_value"),
     "SnapshotItem": ("market_value", "invested", "income_paid"),
+    "BrokerDealOut": ("price", "amount_no_akd", "akd", "amount_total"),
 }
 
 
@@ -180,6 +189,36 @@ def test_export_format_enum(client: TestClient) -> None:
     )
 
     assert _enum_values(export_format["schema"]) == {"json", "csv"}
+
+
+def test_broker_import_multipart_contract(client: TestClient) -> None:
+    schema = _schema(client)
+    components = schema["components"]["schemas"]
+
+    expected_fields = {
+        "/api/imports/broker/preview": {"file", "asset_map"},
+        "/api/imports/broker/commit": {
+            "file",
+            "asset_map",
+            "allow_skips",
+            "accept_mismatches",
+            "expected_sha256",
+        },
+    }
+    for path, fields in expected_fields.items():
+        content = schema["paths"][path]["post"]["requestBody"]["content"]
+        assert set(content) == {"multipart/form-data"}
+        body = content["multipart/form-data"]["schema"]
+        assert body["$ref"].startswith("#/components/schemas/")
+        body_schema = components[body["$ref"].rsplit("/", 1)[-1]]
+        assert set(body_schema["properties"]) == fields
+        assert body_schema["required"] == ["file"]
+
+    commit_properties = components[
+        next(name for name in components if name.startswith("Body_commit_broker_import"))
+    ]["properties"]
+    assert commit_properties["allow_skips"]["type"] == "boolean"
+    assert commit_properties["accept_mismatches"]["type"] == "boolean"
 
 
 def test_settings_patch_rejects_unknown_keys(client: TestClient) -> None:

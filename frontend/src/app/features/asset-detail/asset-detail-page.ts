@@ -211,6 +211,23 @@ export class AssetDetailPage {
       : this.moneyPipe.transform(position.current_price);
   }
 
+  isAdjustment(operation: OperationResponse): boolean {
+    return operation.type === 'ADJUST_IN' || operation.type === 'ADJUST_OUT';
+  }
+
+  operationTypeSeverity(operation: OperationResponse): 'success' | 'warn' | 'info' | 'danger' {
+    switch (operation.type) {
+      case 'BUY':
+        return 'success';
+      case 'SELL':
+        return 'warn';
+      case 'ADJUST_IN':
+        return 'info';
+      case 'ADJUST_OUT':
+        return 'danger';
+    }
+  }
+
   avgPercentLabel(position: PositionItem): string {
     return position.avg_price_percent
       ? `${this.pricePipe.transform(position.avg_price_percent)} %`

@@ -16,6 +16,7 @@ const OPERATION: OperationResponse = {
   input_price_type: 'PERCENT',
   price_rub: '780.800000',
   note: 'Докупка ОФЗ',
+  source: 'MANUAL',
 };
 
 describe('OperationsService', () => {

@@ -10,10 +10,11 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.enums import OperationType, PriceType
+from app.core.enums import OperationSource, OperationType, PriceType
 from app.core.time import utc_now_naive
 from app.db.base import Base, db_enum
 
@@ -25,6 +26,7 @@ class Operation(Base):
     __table_args__ = (
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint("price_micro > 0", name="price_positive"),
+        UniqueConstraint("external_id", name="uq_operation_external_id"),
         Index("ix_operation_portfolio_asset_date", "portfolio_id", "asset_id", "trade_date", "id"),
         Index("ix_operation_asset_date", "asset_id", "trade_date"),
     )
@@ -40,6 +42,13 @@ class Operation(Base):
     input_price_type: Mapped[PriceType] = mapped_column(db_enum(PriceType), nullable=False)
     face_value_kopecks: Mapped[int | None] = mapped_column(Integer)
     note: Mapped[str | None] = mapped_column(String(500))
+    external_id: Mapped[str | None] = mapped_column(String(128))
+    source: Mapped[OperationSource] = mapped_column(
+        db_enum(OperationSource, length=10),
+        nullable=False,
+        default=OperationSource.MANUAL,
+        server_default=OperationSource.MANUAL.value,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now_naive)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive

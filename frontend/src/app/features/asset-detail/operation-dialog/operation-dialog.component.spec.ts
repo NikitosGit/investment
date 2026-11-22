@@ -59,6 +59,7 @@ const OPERATION: OperationResponse = {
   input_price_type: 'RUB',
   price_rub: '300.000000',
   note: 'Тестовая покупка',
+  source: 'MANUAL',
 };
 
 function normalize(value: string): string {

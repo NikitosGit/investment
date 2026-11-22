@@ -14,6 +14,7 @@ Angular-приложение для локального учёта одного
 | `/portfolio` | Позиции, итоги, фильтр «Все/Акции/Облигации», поиск и добавление активов MOEX |
 | `/assets/:assetId` | Карточка актива: позиция, операции BUY/SELL (создание, редактирование, удаление), доходы, история котировок |
 | `/income` | Доходы: вкладки выплаченных и ожидаемых, фильтры, создание/редактирование/удаление, отметка «выплачен» |
+| `/import` | Импорт XLSX-отчёта Т-Банка: загрузка, preview, маппинг активов, commit и обновление котировок |
 | `/settings` | Настройки обновления котировок и периода дашборда, статус системы, ручной refresh MOEX, backup и экспорт JSON/CSV |
 
 `/` перенаправляет на `/dashboard`; неизвестный маршрут показывает страницу
@@ -81,7 +82,10 @@ npm run test:ci
 
 `test:ci` = `ng test --watch=false --browsers=ChromeHeadless`; `npm test`
 запускает watch-режим. Тесты не ходят в реальный HTTP: сервисы мокаются, для
-клиента используется `provideHttpClientTesting()`.
+клиента используется `provideHttpClientTesting()`. Текущее состояние — **298
+passed**. Из корня репозитория все проверки запускает `.\verify.ps1`
+(`-FrontendOnly` — только frontend, `-SkipBuild`/`-SkipTests` — сокращённый
+прогон).
 
 ## Сборка
 
@@ -94,6 +98,47 @@ Angular 20 application builder пишет production-сборку в
 `D:\Work\ai test\dist\browser`) благодаря `"outputPath": { "base": "../dist" }`
 в `angular.json`. Не путайте с `frontend/dist`: FastAPI раздаёт только
 repo-root `dist/browser`.
+
+## Импорт брокерского отчёта
+
+Экран `/import` доступен из sidebar и мобильного меню, по ссылке «Импорт
+отчёта» в «Портфеле» и из карточки «Импорт истории сделок» в «Настройках».
+Поток:
+
+1. выбрать один `.xlsx` до 20 МБ (проверка расширения и размера в браузере);
+2. нажать «Проверить отчёт» — preview строится без записи в БД;
+3. посмотреть карточки и вкладки «Сделки», «Корректировки», «Пропущено»,
+   «Сверка остатков», «Активы», «Проблемы»;
+4. для `UNRESOLVED`-активов выбрать локальный актив (список фильтруется по
+   типу) и применить — preview пересчитается; MOEX-поиска/создания в маппинге
+   пока нет;
+5. при необходимости включить `allow_skips`/`accept_mismatches`; `allow_skips`
+   пропускает parser/deal-ошибки, ошибки корректировок и сбои MOEX/bondization
+   с warning, а в API/CLI также `UNRESOLVED`; `accept_mismatches` нужен для
+   фондовых `UNSUPPORTED`. Доступность commit зависит от ошибок разбора,
+   oversold и подтверждения расхождений;
+6. выполнить commit — уходит SHA-256 из preview, при `409` экран обновляет
+   preview;
+7. после результата нажать «Обновить котировки» (`POST /api/quotes/refresh`).
+
+Карточки показывают `adjustments_total/in/out/duplicate/error`; результат —
+`adjustments_created/skipped`. Adjustment-only отчёт коммитится без
+подтверждения расхождений и показывает «Корректировки записаны в портфель».
+В карточке актива `ADJUST_IN/OUT` read-only, цена показывается как «—».
+
+Серверные лимиты XLSX: 10 000 строк, 256 колонок, 20 000 merged-диапазонов,
+5 000 000 merged-клеток, 32 МБ XML листа; upload — 20 МБ, ZIP — 200 МБ.
+Импорт не создаёт и не меняет доходы (`income`): купоны и дивиденды остаются
+вне scope. Фонды `TQTF`/ПАИ/ETF/БПИФ пропускаются; РЕПО/СПБ/внебиржевые идут как
+обычные `BUY/SELL`; корпоративные действия закрываются `ADJUST_IN/OUT` и меняют
+только количество, не cost basis. Реальный импорт 2022–2026 выполнен
+2026-11-22 (477 операций); котировки появятся после `quotes/refresh`.
+
+Сервис — `core/services/broker-import.service.ts` (multipart `preview`/`commit`,
+`asset_map` JSON, флаги, `expected_sha256`). В тестах экрана: initial, выбор
+файла, preview, вкладки (включая «Корректировки»), счётчики adjustments,
+маппинг, флаги, OVERSOLD, adjustment-only, read-only `ADJUST_IN/OUT`, ошибки
+400/409/413/422/502, пустой preview, stale commit, ARIA, обновление котировок.
 
 ## Production: FastAPI + `start.ps1`
 
@@ -160,7 +205,8 @@ src/app/
 │   ├── interceptors/         # api-error.interceptor.ts
 │   ├── formatting/           # money/price/percent/share/date pipes, validators
 │   └── services/             # dashboard, portfolio, positions, assets, operations,
-│                             # income, quotes, settings, system, health, notifications
+│                             # income, quotes, settings, system, health,
+│                             # broker-import, notifications
 ├── layout/
 │   ├── shell/                # sticky topbar, router outlet, toast, confirm
 │   ├── sidebar/              # desktop navigation
@@ -175,6 +221,7 @@ src/app/
     ├── portfolio/            # + asset-search-dialog
     ├── asset-detail/         # + operation-dialog
     ├── income/               # + income-form/mark-paid dialogs
+    ├── import/               # загрузка, preview, маппинг, commit
     ├── settings/
     └── not-found/
 ```
@@ -203,6 +250,12 @@ src/app/
   облигации) и `TQOB` (ОФЗ). ОФЗ на `TQOB` поддерживаются.
 - Нет авторизации и мультипортфельности: сервис рассчитан на локальный запуск
   `127.0.0.1` с одним портфелем «Мой портфель».
+- Импорт отчётов поддерживает только Т-Банк XLSX: доходы и раздел 2 не
+  импортируются, `income` не меняется; фонды `TQTF`/ПАИ/ETF/БПИФ пропускаются,
+  РЕПО/СПБ идут как обычные `BUY/SELL`, корпоративные действия закрываются
+  `ADJUST_IN/OUT` (только количество, не cost basis); один файл за раз; отката
+  нет (нужен backup). Маппинг — только по локальным активам. Подробнее —
+  [`../docs/BROKER_IMPORT.md`](../docs/BROKER_IMPORT.md).
 - Тёмная тема отключена; внешние шрифты не используются, приложение работает
   офлайн (кроме запросов к API/MOEX на backend).
 - A11y Stage 5: не проверялись реальные скринридеры, W3C validator,

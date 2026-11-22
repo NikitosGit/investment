@@ -1,5 +1,5 @@
 /** Top-level navigation sections. */
-export type NavSection = 'dashboard' | 'portfolio' | 'income' | 'settings';
+export type NavSection = 'dashboard' | 'portfolio' | 'income' | 'import' | 'settings';
 
 export interface NavItem {
   path: string;
@@ -12,6 +12,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { path: '/dashboard', label: 'Дашборд', icon: 'pi pi-chart-line', section: 'dashboard' },
   { path: '/portfolio', label: 'Портфель', icon: 'pi pi-briefcase', section: 'portfolio' },
   { path: '/income', label: 'Доходы', icon: 'pi pi-wallet', section: 'income' },
+  { path: '/import', label: 'Импорт', icon: 'pi pi-file-import', section: 'import' },
   { path: '/settings', label: 'Настройки', icon: 'pi pi-cog', section: 'settings' },
 ];
 
@@ -43,6 +44,10 @@ export function activeSectionForUrl(url: string): NavSection | null {
 
   if (path === '/income' || path.startsWith('/income/')) {
     return 'income';
+  }
+
+  if (path === '/import' || path.startsWith('/import/')) {
+    return 'import';
   }
 
   if (path === '/settings' || path.startsWith('/settings/')) {

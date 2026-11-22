@@ -91,6 +91,29 @@ const OPERATION: OperationResponse = {
   input_price_type: 'RUB',
   price_rub: '100.000000',
   note: 'Первая покупка',
+  source: 'MANUAL',
+};
+
+const ADJUST_IN_OPERATION: OperationResponse = {
+  id: 2,
+  asset_id: 1,
+  type: 'ADJUST_IN',
+  trade_date: '2026-01-01',
+  quantity: 2,
+  input_price: '0.000001',
+  input_price_type: 'RUB',
+  price_rub: '0.000001',
+  note: 'Корректировка по остаткам 3.1: зачислено 2',
+  source: 'BROKER',
+};
+
+const ADJUST_OUT_OPERATION: OperationResponse = {
+  ...ADJUST_IN_OPERATION,
+  id: 3,
+  type: 'ADJUST_OUT',
+  trade_date: '2026-12-31',
+  quantity: 1,
+  note: 'Корректировка по остаткам 3.1: списано 1',
 };
 
 const INCOMES: IncomeItem[] = [
@@ -276,6 +299,29 @@ describe('AssetDetailPage', () => {
     expect(content).toContain('525,00 ₽');
     expect(content).toContain('300,00 ₽');
     expect(element.querySelectorAll('app-stat-card').length).toBe(5);
+  });
+
+  it('renders adjustment operations as read-only with no unit price', () => {
+    operations.list.and.returnValue(
+      of({ items: [OPERATION, ADJUST_IN_OPERATION, ADJUST_OUT_OPERATION] }),
+    );
+
+    const fixture = create();
+    const element = fixture.nativeElement as HTMLElement;
+    const operationsTable = element.querySelectorAll('p-table')[0] as HTMLElement | undefined;
+    const rows = Array.from(
+      operationsTable?.querySelectorAll<HTMLTableRowElement>('tbody tr') ?? [],
+    );
+
+    expect(rows.length).toBe(3);
+    expect(normalize(rows[1].textContent ?? '')).toContain('Корректировка +');
+    expect(normalize(rows[2].textContent ?? '')).toContain('Корректировка −');
+    expect(normalize(rows[1].textContent ?? '')).not.toContain('0,000001');
+    expect(normalize(rows[1].textContent ?? '')).toContain('—');
+    expect(normalize(rows[1].textContent ?? '')).toContain('Только чтение');
+    expect(rows[1].querySelectorAll('p-button').length).toBe(0);
+    expect(rows[2].querySelectorAll('p-button').length).toBe(0);
+    expect(rows[0].querySelectorAll('p-button').length).toBe(2);
   });
 
   it('shows a no-position state with an add-operation CTA', () => {

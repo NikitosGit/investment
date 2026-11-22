@@ -2,6 +2,7 @@
 
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -107,6 +108,8 @@ def test_create_buy_persists_and_echoes_prices(client: TestClient, db_session: S
     assert body["input_price_type"] == "RUB"
     assert body["price_rub"] == "100.000000"
     assert body["note"] == "Первая покупка"
+    assert body["source"] == "MANUAL"
+    assert "external_id" not in body
 
     db_session.rollback()
     stored = db_session.scalars(select(Operation)).one()
@@ -148,6 +151,7 @@ def test_list_operations_filters_by_asset_and_dates(
         params={"asset_id": first.id, "from": "2026-02-01", "to": "2026-02-05"},
     ).json()["items"]
     assert [item["quantity"] for item in filtered] == [3]
+    assert all("external_id" not in item for item in all_items)
 
 
 def test_insufficient_sell_returns_409(client: TestClient, db_session: Session) -> None:
@@ -180,6 +184,7 @@ def test_patch_quantity_and_price_recalculates(client: TestClient, db_session: S
     assert updated["quantity"] == 4
     assert updated["input_price"] == "120.500000"
     assert updated["price_rub"] == "120.500000"
+    assert "external_id" not in updated
 
     db_session.rollback()
     stored = db_session.get(Operation, body["id"])
@@ -329,6 +334,93 @@ def test_validation_rejects_fractional_price_precision(client: TestClient) -> No
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize("operation_type", ("ADJUST_IN", "ADJUST_OUT"))
+def test_create_adjustment_is_rejected_with_400(
+    client: TestClient, db_session: Session, operation_type: str
+) -> None:
+    asset = _add_asset(db_session)
+
+    response = _post(client, asset_id=asset.id, type=operation_type)
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "BAD_REQUEST"
+    assert error["details"] == {"type": operation_type}
+    assert db_session.scalars(select(Operation)).all() == []
+
+
+def test_patch_cannot_convert_manual_operation_to_adjustment(
+    client: TestClient, db_session: Session
+) -> None:
+    asset = _add_asset(db_session)
+    body = _create(client, asset_id=asset.id)
+
+    response = client.patch(f"/api/operations/{body['id']}", json={"type": "ADJUST_OUT"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
+    item = client.get("/api/operations").json()["items"][0]
+    assert item["type"] == "BUY"
+
+
+def test_imported_adjustment_cannot_be_edited(client: TestClient, db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    adjustment = _store_operation(
+        db_session,
+        asset,
+        operation_type=OperationType.ADJUST_IN,
+        quantity=5,
+        price_micro=1,
+    )
+
+    response = client.patch(f"/api/operations/{adjustment.id}", json={"note": "edited"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
+
+
+def test_imported_adjustment_cannot_be_deleted(client: TestClient, db_session: Session) -> None:
+    asset = _add_asset(db_session)
+    adjustment = _store_operation(
+        db_session,
+        asset,
+        operation_type=OperationType.ADJUST_IN,
+        quantity=5,
+        price_micro=1,
+    )
+
+    response = client.delete(f"/api/operations/{adjustment.id}")
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "BAD_REQUEST"
+    assert error["details"] == {"type": "ADJUST_IN"}
+    assert db_session.get(Operation, adjustment.id) is not None
+
+
+@pytest.mark.parametrize(
+    "operation_type",
+    (OperationType.ADJUST_IN, OperationType.ADJUST_OUT),
+)
+def test_operation_response_exposes_imported_adjustment_type(
+    client: TestClient, db_session: Session, operation_type: OperationType
+) -> None:
+    asset = _add_asset(db_session)
+    _store_operation(
+        db_session,
+        asset,
+        operation_type=operation_type,
+        quantity=5,
+        price_micro=1,
+    )
+
+    items = client.get("/api/operations").json()["items"]
+
+    assert len(items) == 1
+    assert items[0]["type"] == operation_type.value
+    assert items[0]["price_rub"] == "0.000001"
 
 
 def test_openapi_exposes_operations_and_positions(client: TestClient) -> None:

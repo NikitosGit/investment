@@ -33,6 +33,12 @@ export const routes: Routes = [
           import('./features/income/income-page').then((m) => m.IncomePage),
       },
       {
+        path: 'import',
+        title: 'Импорт',
+        loadComponent: () =>
+          import('./features/import/import-page').then((m) => m.ImportPage),
+      },
+      {
         path: 'settings',
         title: 'Настройки',
         loadComponent: () =>

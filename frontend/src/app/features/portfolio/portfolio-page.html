@@ -1,4 +1,12 @@
 <app-page-header title="Портфель" subtitle="Открытые позиции, средние цены и структура портфеля.">
+  <a
+    class="app-button-link"
+    routerLink="/import"
+    aria-label="Импорт отчёта брокера"
+  >
+    <i class="pi pi-upload" aria-hidden="true"></i>
+    <span>Импорт отчёта</span>
+  </a>
   <p-button label="Добавить актив" icon="pi pi-plus" (onClick)="openAssetSearch()" />
 </app-page-header>
 

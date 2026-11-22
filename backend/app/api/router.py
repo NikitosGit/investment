@@ -7,6 +7,7 @@ from app.api.routes import (
     backup,
     dashboard,
     health,
+    imports,
     income,
     operations,
     portfolio,
@@ -28,3 +29,4 @@ api_router.include_router(dashboard.router)
 api_router.include_router(snapshots.router)
 api_router.include_router(settings.router)
 api_router.include_router(backup.router)
+api_router.include_router(imports.router)

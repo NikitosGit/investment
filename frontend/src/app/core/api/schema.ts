@@ -463,10 +463,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/broker/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Предпросмотр импорта брокерского отчёта
+         * @description Parse a report and return a read-only preview with its SHA-256.
+         */
+        post: operations["preview_broker_import_api_imports_broker_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/broker/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Импортировать сделки из брокерского отчёта
+         * @description Import a report in one transaction, optionally verifying its SHA-256.
+         */
+        post: operations["commit_broker_import_api_imports_broker_commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdjustmentDirection
+         * @description Direction of a 3.1 reconciliation adjustment.
+         * @enum {string}
+         */
+        AdjustmentDirection: "IN" | "OUT";
+        /**
+         * AdjustmentStatus
+         * @description Readiness of a planned 3.1 adjustment.
+         * @enum {string}
+         */
+        AdjustmentStatus: "PLANNED" | "ALREADY_APPLIED" | "UNRESOLVED" | "SKIPPED" | "ERROR";
         /**
          * AmortizationItem
          * @description One amortization payment in the schedule.
@@ -558,6 +610,12 @@ export interface components {
             items: components["schemas"]["AssetListItem"][];
         };
         /**
+         * AssetResolution
+         * @description How a broker code maps to a local asset.
+         * @enum {string}
+         */
+        AssetResolution: "EXISTING" | "WILL_CREATE" | "UNRESOLVED" | "UNSUPPORTED" | "ALIAS";
+        /**
          * AssetSearchItem
          * @description One security found by a MOEX search.
          */
@@ -607,6 +665,318 @@ export interface components {
              */
             created_at: string;
         };
+        /** Body_commit_broker_import_api_imports_broker_commit_post */
+        Body_commit_broker_import_api_imports_broker_commit_post: {
+            /**
+             * File
+             * @description XLSX-отчёт брокера
+             */
+            file: string;
+            /**
+             * Asset Map
+             * @description JSON-объект ручного маппинга кодов: {"CODE": 123}
+             */
+            asset_map?: string | null;
+            /**
+             * Allow Skips
+             * @default false
+             */
+            allow_skips: boolean;
+            /**
+             * Accept Mismatches
+             * @default false
+             */
+            accept_mismatches: boolean;
+            /** Expected Sha256 */
+            expected_sha256?: string | null;
+        };
+        /** Body_preview_broker_import_api_imports_broker_preview_post */
+        Body_preview_broker_import_api_imports_broker_preview_post: {
+            /**
+             * File
+             * @description XLSX-отчёт брокера
+             */
+            file: string;
+            /**
+             * Asset Map
+             * @description JSON-объект ручного маппинга кодов: {"CODE": 123}
+             */
+            asset_map?: string | null;
+        };
+        /**
+         * BrokerAdjustmentOut
+         * @description A quantity-only 3.1 reconciliation entry.
+         */
+        BrokerAdjustmentOut: {
+            /** Isin */
+            isin: string | null;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            direction: components["schemas"]["AdjustmentDirection"];
+            /** Quantity */
+            quantity: number;
+            /** Reason */
+            reason: string;
+            asset_resolution: components["schemas"]["AssetResolution"] | null;
+            /** Asset Id */
+            asset_id: number | null;
+            status: components["schemas"]["AdjustmentStatus"];
+            /** Note */
+            note: string | null;
+        };
+        /**
+         * BrokerAssetOut
+         * @description One unique ``(code, board)`` pair and its resolution.
+         */
+        BrokerAssetOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Isin */
+            isin: string | null;
+            /** Board */
+            board: string | null;
+            status: components["schemas"]["AssetResolution"];
+            /** Deal Count */
+            deal_count: number;
+            /** Asset Id */
+            asset_id: number | null;
+            /** Final Quantity */
+            final_quantity: number | null;
+            /** Closed */
+            closed: boolean;
+        };
+        /**
+         * BrokerChainRowOut
+         * @description Opening/closing reconciliation for one ISIN.
+         */
+        BrokerChainRowOut: {
+            /** Isin */
+            isin: string | null;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Opening Db */
+            opening_db: number;
+            /** Opening Report */
+            opening_report: number;
+            /** Credited */
+            credited: number;
+            /** Debited */
+            debited: number;
+            /** Deals Net */
+            deals_net: number;
+            /** Non Deal Net */
+            non_deal_net: number;
+            /** Computed Closing */
+            computed_closing: number;
+            /** Report Closing */
+            report_closing: number;
+            status: components["schemas"]["ChainStatus"];
+            severity: components["schemas"]["Severity"] | null;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * BrokerDealOut
+         * @description A parsed deal enriched with the import decision.
+         */
+        BrokerDealOut: {
+            /** Row Number */
+            row_number: number;
+            /** Trade Number */
+            trade_number: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            /** Trade Time */
+            trade_time: string | null;
+            side: components["schemas"]["OperationType"];
+            /** Code */
+            code: string;
+            /** Asset Name */
+            asset_name: string;
+            /** Isin */
+            isin: string | null;
+            /** Board */
+            board: string | null;
+            /** Quantity */
+            quantity: number;
+            /** Price */
+            price: string;
+            price_currency: components["schemas"]["PriceType"];
+            /** Amount No Akd */
+            amount_no_akd: string;
+            /** Akd */
+            akd: string;
+            /** Amount Total */
+            amount_total: string;
+            /** Settlement Currency */
+            settlement_currency: string | null;
+            /** External Id */
+            external_id: string;
+            status: components["schemas"]["DealStatus"];
+            /** Reason */
+            reason: string | null;
+            /** Asset Id */
+            asset_id: number | null;
+            asset_resolution: components["schemas"]["AssetResolution"] | null;
+            /** Issues */
+            issues: components["schemas"]["BrokerImportIssueOut"][];
+        };
+        /**
+         * BrokerImportCommitOut
+         * @description Summary of a committed import.
+         */
+        BrokerImportCommitOut: {
+            /** Imported Deals */
+            imported_deals: number;
+            /** Skipped Deals */
+            skipped_deals: number;
+            /** Duplicate Deals */
+            duplicate_deals: number;
+            /** Adjustments Created */
+            adjustments_created: number;
+            /** Adjustments Skipped */
+            adjustments_skipped: number;
+            /** Created Assets */
+            created_assets: number;
+            /** Aliases Saved */
+            aliases_saved: number;
+            /** First Trade Date */
+            first_trade_date: string | null;
+            /** Quotes Refresh Required */
+            quotes_refresh_required: boolean;
+            /** Warnings */
+            warnings: string[];
+            /** Chain Ok */
+            chain_ok: boolean;
+            /** Requires Confirmation */
+            requires_confirmation: boolean;
+        };
+        /**
+         * BrokerImportCountsOut
+         * @description Aggregated preview counters.
+         */
+        BrokerImportCountsOut: {
+            /** Deals Total */
+            deals_total: number;
+            /** Deals Importable */
+            deals_importable: number;
+            /** Deals Import */
+            deals_import: number;
+            /** Deals Duplicate */
+            deals_duplicate: number;
+            /** Deals Skipped */
+            deals_skipped: number;
+            /** Deals Error */
+            deals_error: number;
+            /** Assets Total */
+            assets_total: number;
+            /** Issues Error */
+            issues_error: number;
+            /** Issues Warning */
+            issues_warning: number;
+            /** Parse Issues Error */
+            parse_issues_error: number;
+            /** Adjustments Total */
+            adjustments_total: number;
+            /** Adjustments In */
+            adjustments_in: number;
+            /** Adjustments Out */
+            adjustments_out: number;
+            /** Adjustments Skipped */
+            adjustments_skipped: number;
+            /** Adjustments Duplicate */
+            adjustments_duplicate: number;
+            /** Adjustments Error */
+            adjustments_error: number;
+        };
+        /**
+         * BrokerImportIssueOut
+         * @description One report, deal or chain problem surfaced by the preview.
+         */
+        BrokerImportIssueOut: {
+            severity: components["schemas"]["Severity"];
+            /** Code */
+            code: string;
+            /** Section */
+            section: string;
+            /** Row Number */
+            row_number: number | null;
+            /** Message */
+            message: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * BrokerImportPeriodOut
+         * @description Report period and generation date.
+         */
+        BrokerImportPeriodOut: {
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Report Date */
+            report_date: string | null;
+        };
+        /**
+         * BrokerImportPreviewOut
+         * @description Everything the UI needs to render a broker report preview.
+         */
+        BrokerImportPreviewOut: {
+            /** Broker */
+            broker: string;
+            /** Broker Key */
+            broker_key: string;
+            /** Broker Raw */
+            broker_raw: string | null;
+            period: components["schemas"]["BrokerImportPeriodOut"];
+            counts: components["schemas"]["BrokerImportCountsOut"];
+            /** Deals */
+            deals: components["schemas"]["BrokerDealOut"][];
+            /** Assets */
+            assets: components["schemas"]["BrokerAssetOut"][];
+            /** Adjustments */
+            adjustments: components["schemas"]["BrokerAdjustmentOut"][];
+            /** Chain */
+            chain: components["schemas"]["BrokerChainRowOut"][];
+            /** Issues */
+            issues: components["schemas"]["BrokerImportIssueOut"][];
+            /** Chain Ok */
+            chain_ok: boolean;
+            /** Can Commit */
+            can_commit: boolean;
+            /** Requires Confirmation */
+            requires_confirmation: boolean;
+            /** Sha256 */
+            sha256: string;
+        };
+        /**
+         * ChainStatus
+         * @description Reconciliation verdict for one ISIN.
+         *
+         *     ``TRANSFER`` is reserved for API compatibility. Transfers between codes of
+         *     one ISIN net out during ISIN aggregation, so the reconciler never emits it;
+         *     a genuine aggregate discrepancy is an error.
+         * @enum {string}
+         */
+        ChainStatus: "OK" | "MISMATCH" | "MISSING_IN_DB" | "EXTRA_IN_DB" | "OVERSOLD" | "UNSUPPORTED" | "CORPORATE_ACTION" | "ADJUSTMENT_UNRESOLVED" | "TRANSFER";
         /**
          * DashboardResponse
          * @description Dashboard totals, positions, chart and upcoming coupons.
@@ -679,6 +1049,12 @@ export interface components {
          * @enum {string}
          */
         DataSource: "MOEX" | "MANUAL";
+        /**
+         * DealStatus
+         * @description Import decision for a single deal.
+         * @enum {string}
+         */
+        DealStatus: "IMPORT" | "DUPLICATE" | "SKIPPED" | "ERROR";
         /**
          * DividendSyncErrorOut
          * @description One asset that failed during a dividend synchronization.
@@ -851,6 +1227,8 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** @enum {string} */
+        ManualOperationType: "BUY" | "SELL";
         /**
          * ManualQuoteIn
          * @description Request body for a user-provided price.
@@ -884,7 +1262,7 @@ export interface components {
         OperationCreateIn: {
             /** Asset Id */
             asset_id: number;
-            type: components["schemas"]["OperationType"];
+            type: components["schemas"]["ManualOperationType"];
             /**
              * Trade Date
              * Format: date
@@ -930,19 +1308,30 @@ export interface components {
             price_rub: string;
             /** Note */
             note: string | null;
+            source: components["schemas"]["OperationSource"];
         };
+        /**
+         * OperationSource
+         * @description How an operation entered the portfolio.
+         * @enum {string}
+         */
+        OperationSource: "MANUAL" | "BROKER";
         /**
          * OperationType
          * @description Portfolio operations.
+         *
+         *     ``ADJUST_IN``/``ADJUST_OUT`` are reconciliation operations created by the
+         *     broker import for corporate actions. They change quantity only and never
+         *     touch the cost basis.
          * @enum {string}
          */
-        OperationType: "BUY" | "SELL";
+        OperationType: "BUY" | "SELL" | "ADJUST_IN" | "ADJUST_OUT";
         /**
          * OperationUpdateIn
          * @description Request body for a partial operation update.
          */
         OperationUpdateIn: {
-            type?: components["schemas"]["OperationType"] | null;
+            type?: components["schemas"]["ManualOperationType"] | null;
             /** Trade Date */
             trade_date?: string | null;
             /** Quantity */
@@ -1130,6 +1519,8 @@ export interface components {
             /** Dashboard Period */
             dashboard_period?: ("1M" | "3M" | "1Y" | "ALL") | null;
         };
+        /** @enum {string} */
+        Severity: "warning" | "error";
         /**
          * SnapshotItem
          * @description One stored daily snapshot.
@@ -2014,6 +2405,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_broker_import_api_imports_broker_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_broker_import_api_imports_broker_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerImportPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_broker_import_api_imports_broker_commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_commit_broker_import_api_imports_broker_commit_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerImportCommitOut"];
                 };
             };
             /** @description Validation Error */

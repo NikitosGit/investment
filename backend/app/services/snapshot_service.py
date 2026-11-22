@@ -9,7 +9,7 @@ transaction.
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -98,6 +98,28 @@ def upsert_snapshot(
         )
         .execution_options(populate_existing=True)
     ).one()
+
+
+def invalidate_from(
+    session: Session,
+    start_date: date,
+    *,
+    portfolio_id: int | None = None,
+) -> int:
+    """Delete snapshots on or after ``start_date`` and return the row count.
+
+    Importing history changes every valuation from the first imported trade
+    onward, so the cached snapshots in that range must be recomputed. With
+    ``portfolio_id`` only that portfolio is touched. Only ``flush`` is called;
+    the caller owns the transaction.
+    """
+
+    statement = delete(PortfolioSnapshot).where(PortfolioSnapshot.snapshot_date >= start_date)
+    if portfolio_id is not None:
+        statement = statement.where(PortfolioSnapshot.portfolio_id == portfolio_id)
+    result = session.execute(statement)
+    session.flush()
+    return int(result.rowcount or 0)
 
 
 def compute_and_store(

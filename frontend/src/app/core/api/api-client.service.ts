@@ -32,6 +32,16 @@ export class ApiClient {
     return this.http.post<T>(this.url(path), body);
   }
 
+  /**
+   * POST a multipart form.
+   *
+   * `Content-Type` is deliberately left to the browser so the multipart
+   * boundary is generated correctly; callers must not set it manually.
+   */
+  postForm<T>(path: string, formData: FormData): Observable<T> {
+    return this.http.post<T>(this.url(path), formData);
+  }
+
   patch<T>(path: string, body: unknown): Observable<T> {
     return this.http.patch<T>(this.url(path), body);
   }

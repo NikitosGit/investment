@@ -166,7 +166,7 @@
         <div>
           <h2 id="asset-operations-title" #operationsTitle tabindex="-1">Операции</h2>
           <p class="asset-detail__hint">
-            История покупок и продаж. Цена в рублях рассчитана сервером.
+            История покупок, продаж и корректировок количества. Цена в рублях рассчитана сервером.
           </p>
         </div>
         <p-button
@@ -216,39 +216,51 @@
               <td>
                 <p-tag
                   [value]="operationTypeLabel(operation.type)"
-                  [severity]="operation.type === 'BUY' ? 'success' : 'warn'"
+                  [severity]="operationTypeSeverity(operation)"
                   [rounded]="true"
                 />
               </td>
               <td class="text-right mono">{{ operation.quantity }}</td>
               <td class="text-right mono">
-                @if (operation.input_price_type === 'PERCENT') {
+                @if (isAdjustment(operation)) {
+                  —
+                } @else if (operation.input_price_type === 'PERCENT') {
                   {{ operation.input_price | price }} %
                 } @else {
                   {{ operation.input_price | price }} ₽
                 }
               </td>
-              <td class="text-right mono">{{ operation.price_rub | price }} ₽</td>
+              <td class="text-right mono">
+                @if (isAdjustment(operation)) {
+                  —
+                } @else {
+                  {{ operation.price_rub | price }} ₽
+                }
+              </td>
               <td class="asset-detail__note">{{ operation.note ?? '—' }}</td>
               <td class="text-right asset-detail__actions">
-                <p-button
-                  icon="pi pi-pencil"
-                  severity="secondary"
-                  [text]="true"
-                  [rounded]="true"
-                  [ariaLabel]="'Изменить операцию от ' + operation.trade_date"
-                  [attr.title]="'Изменить операцию'"
-                  (onClick)="openEditOperation(operation)"
-                />
-                <p-button
-                  icon="pi pi-trash"
-                  severity="danger"
-                  [text]="true"
-                  [rounded]="true"
-                  [ariaLabel]="'Удалить операцию от ' + operation.trade_date"
-                  [attr.title]="'Удалить операцию'"
-                  (onClick)="deleteOperation(operation)"
-                />
+                @if (isAdjustment(operation)) {
+                  <span class="asset-detail__muted">Только чтение</span>
+                } @else {
+                  <p-button
+                    icon="pi pi-pencil"
+                    severity="secondary"
+                    [text]="true"
+                    [rounded]="true"
+                    [ariaLabel]="'Изменить операцию от ' + operation.trade_date"
+                    [attr.title]="'Изменить операцию'"
+                    (onClick)="openEditOperation(operation)"
+                  />
+                  <p-button
+                    icon="pi pi-trash"
+                    severity="danger"
+                    [text]="true"
+                    [rounded]="true"
+                    [ariaLabel]="'Удалить операцию от ' + operation.trade_date"
+                    [attr.title]="'Удалить операцию'"
+                    (onClick)="deleteOperation(operation)"
+                  />
+                }
               </td>
             </tr>
           </ng-template>

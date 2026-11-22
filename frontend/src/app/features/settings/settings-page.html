@@ -260,6 +260,31 @@
           }
         </div>
       </article>
+
+      <article class="settings__card" aria-labelledby="settings-import-title">
+        <h3 id="settings-import-title">Импорт истории сделок</h3>
+        <p class="settings__helper">
+          Загрузите XLSX-отчёт брокера: приложение покажет сделки, сверит остатки и предложит
+          сопоставить неизвестные активы перед записью в портфель.
+        </p>
+
+        <div class="settings__actions">
+          <a
+            class="app-button-link"
+            routerLink="/import"
+            aria-label="Перейти к импорту истории сделок"
+          >
+            <i class="pi pi-upload" aria-hidden="true"></i>
+            <span>Перейти к импорту</span>
+          </a>
+        </div>
+
+        <div class="settings__result">
+          <p class="settings__muted">
+            Импорт выполняется на локальном сервере, реальный отчёт в интерфейсе не сохраняется.
+          </p>
+        </div>
+      </article>
     </div>
   </section>
 </div>

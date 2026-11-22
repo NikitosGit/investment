@@ -56,9 +56,30 @@ export type SnapshotListResponse = Schemas['SnapshotListResponse'];
 
 export type BackupResponse = Schemas['BackupResponse'];
 
+export type BrokerImportPreview = Schemas['BrokerImportPreviewOut'];
+export type BrokerImportResult = Schemas['BrokerImportCommitOut'];
+export type BrokerImportCounts = Schemas['BrokerImportCountsOut'];
+export type BrokerImportPeriod = Schemas['BrokerImportPeriodOut'];
+export type BrokerImportIssue = Schemas['BrokerImportIssueOut'];
+export type BrokerDeal = Schemas['BrokerDealOut'];
+/** Broker asset preview; `final_quantity`/`closed` come from section 3.1. */
+export type BrokerAsset = Schemas['BrokerAssetOut'];
+export type BrokerAdjustment = Schemas['BrokerAdjustmentOut'];
+export type BrokerAdjustmentDirection = Schemas['AdjustmentDirection'];
+export type BrokerAdjustmentStatus = Schemas['AdjustmentStatus'];
+export type BrokerChainRow = Schemas['BrokerChainRowOut'];
+export type BrokerDealStatus = Schemas['DealStatus'];
+export type BrokerAssetResolution = Schemas['AssetResolution'];
+export type BrokerChainStatus = Schemas['ChainStatus'];
+export type BrokerImportSeverity = Schemas['Severity'];
+
+/** Manual broker-code to local-asset mapping sent with preview and commit. */
+export type BrokerAssetMap = Record<string, number>;
+
 export type AssetType = Schemas['AssetType'];
 export type PriceType = Schemas['PriceType'];
 export type OperationType = Schemas['OperationType'];
+export type ManualOperationType = Schemas['ManualOperationType'];
 export type IncomeKind = Schemas['IncomeKind'];
 export type IncomeStatus = Schemas['IncomeStatus'];
 export type DataSource = Schemas['DataSource'];

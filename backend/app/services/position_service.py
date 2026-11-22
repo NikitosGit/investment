@@ -109,6 +109,20 @@ def apply_operation(
         )
         return new_quantity, new_cost, new_face_basis
 
+    if operation.type is OperationType.ADJUST_IN:
+        # Corporate actions add units without a purchase price: the cost basis
+        # must stay untouched, so the average is diluted by the new quantity.
+        return quantity + operation.quantity, cost_kopecks, face_basis_kopecks
+
+    if operation.type is OperationType.ADJUST_OUT:
+        # Removing units is not a sale either: no cost is released unless the
+        # position closes completely, when the remaining basis must be zero.
+        _ensure_can_sell(asset_id, operation, available=quantity)
+        new_quantity = quantity - operation.quantity
+        if new_quantity == 0:
+            return 0, 0, 0
+        return new_quantity, cost_kopecks, face_basis_kopecks
+
     _ensure_can_sell(asset_id, operation, available=quantity)
     if operation.quantity == quantity:
         # Full close: the whole cost and face basis are released exactly.

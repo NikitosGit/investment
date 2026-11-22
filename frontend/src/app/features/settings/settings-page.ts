@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { TagModule } from 'primeng/tag';
@@ -120,6 +121,7 @@ export function exportFallbackFilename(format: ExportFormat): string {
   standalone: true,
   imports: [
     FormsModule,
+    RouterLink,
     ButtonModule,
     SelectModule,
     TagModule,

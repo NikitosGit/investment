@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
 import Aura from '@primeuix/themes/aura';
 import { MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
@@ -120,6 +121,7 @@ describe('SettingsPage', () => {
     await TestBed.configureTestingModule({
       imports: [SettingsPage],
       providers: [
+        provideRouter([]),
         provideNoopAnimations(),
         providePrimeNG({ theme: { preset: Aura, options: { darkModeSelector: false } } }),
         MessageService,
@@ -155,6 +157,23 @@ describe('SettingsPage', () => {
     expect(content).toContain('Период дашборда');
     expect(fixture.componentInstance.quoteRefreshEnabled()).toBeTrue();
     expect(fixture.componentInstance.dashboardPeriod()).toBe('1Y');
+  });
+
+  it('renders the import entry card with an accessible link to /import', () => {
+    const fixture = create();
+    const element = fixture.nativeElement as HTMLElement;
+    const content = textOf(element);
+    const link = element.querySelector<HTMLAnchorElement>('a[href="/import"]');
+
+    expect(content).toContain('Импорт истории сделок');
+    expect(content).toContain('Загрузите XLSX-отчёт брокера');
+    expect(element.querySelectorAll('.settings__card').length).toBe(3);
+    expect(link).withContext('import link').not.toBeNull();
+    expect(link?.textContent).toContain('Перейти к импорту');
+    expect(link?.getAttribute('aria-label')).toBe(
+      'Перейти к импорту истории сделок',
+    );
+    expect(link?.tabIndex).toBe(0);
   });
 
   it('keeps settings usable when health fails and retries only health', () => {

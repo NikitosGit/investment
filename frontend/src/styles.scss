@@ -268,6 +268,28 @@ main:focus-visible {
   background: var(--app-primary-soft);
 }
 
+/* Secondary action rendered as a real link for routerLink entry points. */
+.app-button-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  padding: 0.5rem 0.875rem;
+  color: var(--app-text);
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-sm);
+}
+
+.app-button-link:hover {
+  color: var(--app-primary);
+  text-decoration: none;
+  background: var(--app-surface-muted);
+}
+
+
 /* ---------------------------------------------------------------------------
  * PrimeNG adjustments (light Aura only)
  * ------------------------------------------------------------------------ */

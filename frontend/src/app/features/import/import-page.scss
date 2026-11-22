@@ -1,0 +1,265 @@
+:host {
+  display: block;
+}
+
+.import {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-5);
+}
+
+.import__panel {
+  position: relative;
+  padding: var(--app-space-5);
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  box-shadow: var(--app-shadow-sm);
+}
+
+.import__panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+  margin-bottom: var(--app-space-4);
+}
+
+.import__panel-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.import__hint {
+  margin: var(--app-space-1) 0 0;
+  color: var(--app-text-muted);
+  font-size: 0.875rem;
+}
+
+.import__sha {
+  margin: 0;
+  color: var(--app-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.import__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--app-space-4);
+  margin-bottom: var(--app-space-4);
+}
+
+.import__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-1);
+  min-width: 0;
+}
+
+.import__label {
+  color: var(--app-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.import__file-input {
+  max-width: 100%;
+  padding: var(--app-space-2);
+  border: 1px dashed var(--app-border-strong);
+  border-radius: var(--app-radius-sm);
+}
+
+.import__selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+  margin-top: var(--app-space-3);
+  padding: var(--app-space-3);
+  background: var(--app-surface-muted);
+  border-radius: var(--app-radius-sm);
+}
+
+.import__selected-name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.import__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-3);
+  margin-top: var(--app-space-4);
+}
+
+.import__status {
+  min-height: 1.5rem;
+  margin-top: var(--app-space-2);
+  color: var(--app-text-muted);
+  font-size: 0.875rem;
+}
+
+.import__tabpanel {
+  margin-top: var(--app-space-4);
+}
+
+.import__tabpanel h3 {
+  margin: 0 0 var(--app-space-3);
+}
+
+.import__table-wrap {
+  overflow: hidden;
+}
+
+.import-table {
+  font-size: 0.875rem;
+}
+
+.import-table ::ng-deep .p-datatable-header-cell,
+.import-table ::ng-deep .p-datatable-tbody > tr > td {
+  padding: var(--app-space-2);
+}
+
+.import__name {
+  display: block;
+  font-weight: 600;
+}
+
+.import__sub {
+  display: block;
+  color: var(--app-text-muted);
+  font-size: 0.75rem;
+}
+
+.import__reason {
+  min-width: 180px;
+  color: var(--app-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.import__asset-link {
+  margin-left: var(--app-space-2);
+}
+
+.import__mapping {
+  margin-bottom: var(--app-space-4);
+  padding: var(--app-space-4);
+  background: var(--app-surface-muted);
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+}
+
+.import__mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--app-space-3);
+  margin-top: var(--app-space-3);
+}
+
+.import__mapping-grid p-select {
+  width: 100%;
+}
+
+.import__flags {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+  padding: var(--app-space-3);
+  background: var(--app-surface-muted);
+  border-radius: var(--app-radius-sm);
+}
+
+.import__check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--app-space-3);
+}
+
+.import__ok {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-2);
+  margin: 0;
+  color: var(--app-success);
+  font-weight: 600;
+}
+
+.import__alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--app-space-2);
+  margin-top: var(--app-space-3);
+  padding: var(--app-space-3);
+  color: var(--app-danger);
+  border: 1px solid #fecaca;
+  border-radius: var(--app-radius-sm);
+}
+
+.import__defs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--app-space-2) var(--app-space-4);
+  margin: 0 0 var(--app-space-3);
+}
+
+.import__defs dt {
+  color: var(--app-text-muted);
+}
+
+.import__defs dd {
+  margin: 0;
+}
+
+.import__warnings {
+  padding: var(--app-space-3);
+  border: 1px solid #fde68a;
+  border-radius: var(--app-radius-sm);
+}
+
+.import__warnings ul {
+  margin: 0;
+  padding-left: var(--app-space-5);
+}
+
+.import__refreshing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: var(--app-radius-md);
+}
+
+@media (max-width: 720px) {
+  .import__panel {
+    padding: var(--app-space-4);
+  }
+
+  .import__panel-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .import__cards {
+    grid-template-columns: 1fr;
+  }
+
+  .import__actions {
+    align-items: stretch;
+  }
+
+  .import__actions p-button,
+  .import__actions ::ng-deep .p-button {
+    width: 100%;
+  }
+
+  .import__defs {
+    grid-template-columns: 1fr;
+    gap: var(--app-space-1);
+  }
+}

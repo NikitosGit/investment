@@ -15,10 +15,17 @@ class AssetType(StrEnum):
 
 
 class OperationType(StrEnum):
-    """Portfolio operations."""
+    """Portfolio operations.
+
+    ``ADJUST_IN``/``ADJUST_OUT`` are reconciliation operations created by the
+    broker import for corporate actions. They change quantity only and never
+    touch the cost basis.
+    """
 
     BUY = "BUY"
     SELL = "SELL"
+    ADJUST_IN = "ADJUST_IN"
+    ADJUST_OUT = "ADJUST_OUT"
 
 
 class PriceType(StrEnum):
@@ -47,3 +54,10 @@ class DataSource(StrEnum):
 
     MOEX = "MOEX"
     MANUAL = "MANUAL"
+
+
+class OperationSource(StrEnum):
+    """How an operation entered the portfolio."""
+
+    MANUAL = "MANUAL"
+    BROKER = "BROKER"

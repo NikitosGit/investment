@@ -48,7 +48,7 @@ describe('ShellComponent', () => {
       .queryAll(By.css('app-sidebar a'))
       .map((element) => (element.nativeElement as HTMLElement).textContent?.trim());
 
-    expect(links).toEqual(['Дашборд', 'Портфель', 'Доходы', 'Настройки']);
+    expect(links).toEqual(['Дашборд', 'Портфель', 'Доходы', 'Импорт', 'Настройки']);
     expect(fixture.debugElement.query(By.css('router-outlet'))).toBeTruthy();
   });
 

@@ -16,6 +16,8 @@ describe('Russian domain labels', () => {
   it('labels operation types', () => {
     expect(operationTypeLabel('BUY')).toBe('Покупка');
     expect(operationTypeLabel('SELL')).toBe('Продажа');
+    expect(operationTypeLabel('ADJUST_IN')).toBe('Корректировка +');
+    expect(operationTypeLabel('ADJUST_OUT')).toBe('Корректировка −');
   });
 
   it('labels income kinds and statuses', () => {

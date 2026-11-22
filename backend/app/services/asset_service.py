@@ -18,6 +18,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.time import today_local
 from app.db.models.asset import Asset
 from app.db.models.bond import BondAmortization
+from app.db.models.broker_alias import BrokerAssetAlias
 from app.db.models.income import Income
 from app.db.models.operation import Operation
 from app.db.models.quote import Quote
@@ -90,8 +91,28 @@ def search_moex(client: MoexClient, query: str) -> list[SecuritySearchResult]:
     return client.search_securities(query.strip())
 
 
-def create_from_moex(session: Session, client: MoexClient, *, secid: str, board: str) -> Asset:
-    """Create a local asset from MOEX metadata in a single transaction."""
+def create_from_moex(
+    session: Session,
+    client: MoexClient,
+    *,
+    secid: str,
+    board: str,
+    commit: bool = True,
+    sync_coupons: bool = True,
+) -> Asset:
+    """Create a local asset from MOEX metadata.
+
+    With ``commit=True`` (the default) the asset and its bond schedule are
+    committed as a single transaction. With ``commit=False`` they are only
+    flushed and the caller owns the outer transaction. ``sync_coupons=False``
+    still syncs amortizations but leaves ``income`` untouched, so the broker
+    import can price bonds without creating expected coupons.
+
+    On failure the exception is propagated. Only ``commit=True`` triggers a
+    rollback; with ``commit=False`` the session is left untouched, so the
+    caller's uncommitted work survives and the caller decides whether to commit
+    or roll back (a partially flushed attempt is part of that transaction).
+    """
 
     market, asset_type = _board_spec(board)
     normalized_secid = normalize_secid(secid)
@@ -122,15 +143,16 @@ def create_from_moex(session: Session, client: MoexClient, *, secid: str, board:
         ),
         metadata_json=_dump_metadata(info),
     )
-    session.add(asset)
     try:
-        session.flush()
-        _sync_bond_schedule(session, client, asset, asset_type)
-        session.commit()
+        _persist_new_asset(session, client, asset, asset_type, sync_coupons=sync_coupons)
+        if commit:
+            session.commit()
     except Exception:
-        session.rollback()
+        if commit:
+            session.rollback()
         raise
-    session.refresh(asset)
+    if commit:
+        session.refresh(asset)
     return asset
 
 
@@ -182,26 +204,32 @@ def resolve_security_info(session: Session, client: MoexClient, asset: Asset) ->
     return info
 
 
-def refresh_asset(session: Session, client: MoexClient, asset: Asset) -> Asset:
-    """Refresh metadata (and bond schedules) of an existing asset atomically."""
+def refresh_asset(
+    session: Session,
+    client: MoexClient,
+    asset: Asset,
+    *,
+    commit: bool = True,
+    sync_coupons: bool = True,
+) -> Asset:
+    """Refresh metadata (and bond schedules) of an existing asset atomically.
 
-    asset_type = asset.type
+    With ``commit=False`` the changes are only flushed and the caller owns the
+    outer transaction. ``sync_coupons=False`` refreshes amortizations without
+    touching ``income``. On failure the exception is propagated without
+    touching the transaction, mirroring :func:`create_from_moex`.
+    """
+
     try:
-        info = resolve_security_info(session, client, asset)
-        asset.secid = normalize_secid(asset.secid)
-        asset.name = info.name
-        asset.short_name = info.short_name
-        asset.isin = info.isin
-        asset.lot_size = info.lot_size
-        asset.metadata_json = _dump_metadata(info)
-        if asset_type is AssetType.BOND and info.face_value_kopecks is not None:
-            asset.initial_face_value_kopecks = info.face_value_kopecks
-        _sync_bond_schedule(session, client, asset, asset_type)
-        session.commit()
+        _apply_refresh(session, client, asset, sync_coupons=sync_coupons)
+        if commit:
+            session.commit()
     except Exception:
-        session.rollback()
+        if commit:
+            session.rollback()
         raise
-    session.refresh(asset)
+    if commit:
+        session.refresh(asset)
     return asset
 
 
@@ -210,7 +238,7 @@ def delete_asset(session: Session, asset_id: int) -> None:
 
     Paid incomes and operations are real history, so an asset that has them is
     kept. Expected coupons created by MOEX synchronization are derived data and
-    are removed together with the asset.
+    are removed together with the asset, as are broker code aliases.
     """
 
     asset = get_asset(session, asset_id)
@@ -222,6 +250,7 @@ def delete_asset(session: Session, asset_id: int) -> None:
             details={"asset_id": asset.id},
         )
 
+    session.execute(delete(BrokerAssetAlias).where(BrokerAssetAlias.asset_id == asset.id))
     session.execute(delete(Income).where(Income.asset_id == asset.id))
     session.execute(delete(Quote).where(Quote.asset_id == asset.id))
     session.execute(delete(BondAmortization).where(BondAmortization.asset_id == asset.id))
@@ -229,14 +258,62 @@ def delete_asset(session: Session, asset_id: int) -> None:
     session.commit()
 
 
+def _persist_new_asset(
+    session: Session,
+    client: MoexClient,
+    asset: Asset,
+    asset_type: AssetType,
+    *,
+    sync_coupons: bool = True,
+) -> None:
+    """Insert a new asset and its bond schedule without committing."""
+
+    session.add(asset)
+    session.flush()
+    _sync_bond_schedule(session, client, asset, asset_type, sync_coupons=sync_coupons)
+
+
+def _apply_refresh(
+    session: Session,
+    client: MoexClient,
+    asset: Asset,
+    *,
+    sync_coupons: bool = True,
+) -> None:
+    """Apply refreshed MOEX metadata to ``asset`` without committing."""
+
+    asset_type = asset.type
+    info = resolve_security_info(session, client, asset)
+    asset.secid = normalize_secid(asset.secid)
+    asset.name = info.name
+    asset.short_name = info.short_name
+    asset.isin = info.isin
+    asset.lot_size = info.lot_size
+    asset.metadata_json = _dump_metadata(info)
+    if asset_type is AssetType.BOND and info.face_value_kopecks is not None:
+        asset.initial_face_value_kopecks = info.face_value_kopecks
+    _sync_bond_schedule(session, client, asset, asset_type, sync_coupons=sync_coupons)
+
+
 def _sync_bond_schedule(
-    session: Session, client: MoexClient, asset: Asset, asset_type: AssetType
+    session: Session,
+    client: MoexClient,
+    asset: Asset,
+    asset_type: AssetType,
+    *,
+    sync_coupons: bool = True,
 ) -> None:
     if asset_type is not AssetType.BOND:
         return
     portfolio_id = portfolio_service.ensure_default_portfolio(session, commit=False).id
     bondization = client.get_bondization(asset.secid)
-    bondization_service.sync_bondization(session, asset, bondization, portfolio_id=portfolio_id)
+    bondization_service.sync_bondization(
+        session,
+        asset,
+        bondization,
+        portfolio_id=portfolio_id,
+        include_coupons=sync_coupons,
+    )
 
 
 def _find_asset(session: Session, secid: str, board: str) -> Asset | None:

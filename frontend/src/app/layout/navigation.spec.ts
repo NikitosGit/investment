@@ -5,6 +5,7 @@ describe('activeSectionForUrl', () => {
     expect(activeSectionForUrl('/dashboard')).toBe('dashboard');
     expect(activeSectionForUrl('/portfolio')).toBe('portfolio');
     expect(activeSectionForUrl('/income')).toBe('income');
+    expect(activeSectionForUrl('/import')).toBe('import');
     expect(activeSectionForUrl('/settings')).toBe('settings');
   });
 
@@ -12,6 +13,7 @@ describe('activeSectionForUrl', () => {
     expect(activeSectionForUrl('/dashboard?period=1Y')).toBe('dashboard');
     expect(activeSectionForUrl('/portfolio#positions')).toBe('portfolio');
     expect(activeSectionForUrl('/income?status=PAID#totals')).toBe('income');
+    expect(activeSectionForUrl('/import?file=report.xlsx')).toBe('import');
   });
 
   it('treats asset cards as part of the portfolio', () => {
@@ -25,6 +27,7 @@ describe('activeSectionForUrl', () => {
     expect(activeSectionForUrl('/dashboard/')).toBe('dashboard');
     expect(activeSectionForUrl('/portfolio/')).toBe('portfolio');
     expect(activeSectionForUrl('/income/')).toBe('income');
+    expect(activeSectionForUrl('/import/')).toBe('import');
     expect(activeSectionForUrl('/settings/')).toBe('settings');
   });
 
@@ -32,6 +35,7 @@ describe('activeSectionForUrl', () => {
     expect(activeSectionForUrl('/dashboardish')).toBeNull();
     expect(activeSectionForUrl('/portfoliox')).toBeNull();
     expect(activeSectionForUrl('/assetsish')).toBeNull();
+    expect(activeSectionForUrl('/importish')).toBeNull();
   });
 
   it('returns null for root and unknown routes', () => {

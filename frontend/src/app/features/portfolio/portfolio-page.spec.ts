@@ -148,6 +148,20 @@ describe('PortfolioPage', () => {
     ).toEqual(['/assets/1', '/assets/2']);
   });
 
+  it('links the header to the broker import and keeps the add-asset action', () => {
+    const fixture = create();
+    const element = fixture.nativeElement as HTMLElement;
+    const link = element.querySelector<HTMLAnchorElement>(
+      'app-page-header a[href="/import"]',
+    );
+
+    expect(link).withContext('import link').not.toBeNull();
+    expect(link?.textContent).toContain('Импорт отчёта');
+    expect(link?.getAttribute('aria-label')).toBe('Импорт отчёта брокера');
+    expect(link?.tabIndex).toBe(0);
+    expect(normalize(element.textContent ?? '')).toContain('Добавить актив');
+  });
+
   it('filters the already loaded positions by type without refetching', () => {
     const fixture = create();
     const element = fixture.nativeElement as HTMLElement;

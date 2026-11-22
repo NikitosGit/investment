@@ -25,9 +25,9 @@ import { finalize, type Observable } from 'rxjs';
 import { mapHttpError } from '../../../core/api/api-error';
 import type {
   AssetDetail,
+  ManualOperationType,
   OperationCreateIn,
   OperationResponse,
-  OperationType,
   OperationUpdateIn,
   PriceType,
 } from '../../../core/api/models';
@@ -50,7 +50,7 @@ import { applyServerFieldErrors } from '../../../shared/forms/server-field-error
 import type { SelectOption } from '../../../shared/ui/select-option';
 
 interface OperationSnapshot {
-  type: OperationType;
+  type: ManualOperationType;
   trade_date: string;
   quantity: number;
   price: string;
@@ -104,7 +104,7 @@ export class OperationDialogComponent {
   readonly operation = input<OperationResponse | null>(null);
   readonly saved = output<void>();
 
-  readonly typeOptions: SelectOption<OperationType>[] = [
+  readonly typeOptions: SelectOption<ManualOperationType>[] = [
     { value: 'BUY', label: 'Покупка' },
     { value: 'SELL', label: 'Продажа' },
   ];
@@ -115,7 +115,7 @@ export class OperationDialogComponent {
   ];
 
   readonly form = this.fb.group({
-    type: this.fb.nonNullable.control<OperationType>('BUY'),
+    type: this.fb.nonNullable.control<ManualOperationType>('BUY'),
     trade_date: this.fb.nonNullable.control<Date | null>(null, Validators.required),
     quantity: this.fb.nonNullable.control('', [
       Validators.required,
@@ -311,7 +311,7 @@ export class OperationDialogComponent {
   }
 
   private buildCommonPayload(): {
-    type: OperationType;
+    type: ManualOperationType;
     trade_date: string;
     quantity: number;
     price: string;
@@ -341,7 +341,7 @@ export class OperationDialogComponent {
         : 'RUB';
 
     this.form.reset({
-      type: operation?.type ?? 'BUY',
+      type: operation?.type === 'SELL' ? 'SELL' : 'BUY',
       trade_date: operation ? isoToDate(operation.trade_date) : new Date(),
       quantity: operation ? String(operation.quantity) : '',
       price: operation ? trimDecimalZeros(operation.input_price) : '',
@@ -351,7 +351,7 @@ export class OperationDialogComponent {
 
     this.original = operation
       ? {
-          type: operation.type,
+          type: operation.type === 'SELL' ? 'SELL' : 'BUY',
           trade_date: operation.trade_date,
           quantity: operation.quantity,
           price: trimDecimalZeros(operation.input_price),

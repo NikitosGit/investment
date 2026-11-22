@@ -14,6 +14,8 @@ const ASSET_TYPE_LABELS: Record<AssetType, string> = {
 const OPERATION_TYPE_LABELS: Record<OperationType, string> = {
   BUY: 'Покупка',
   SELL: 'Продажа',
+  ADJUST_IN: 'Корректировка +',
+  ADJUST_OUT: 'Корректировка −',
 };
 
 const INCOME_KIND_LABELS: Record<IncomeKind, string> = {

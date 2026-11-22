@@ -1,0 +1,943 @@
+<app-page-header
+  title="Импорт"
+  subtitle="Загрузите XLSX-отчёт брокера, проверьте сделки и остатки, сопоставьте неизвестные активы и подтвердите импорт."
+/>
+
+<div class="import">
+  @if (result(); as summary) {
+    <section class="import__panel import__result" aria-labelledby="import-result-title" aria-live="polite">
+      <header class="import__panel-head">
+        <div>
+          <h2 #resultTitle id="import-result-title" tabindex="-1">Импорт завершён</h2>
+          <p class="import__hint">
+            @if (summary.imported_deals === 0 && summary.adjustments_created > 0) {
+              Корректировки записаны в портфель. Повторный импорт этого же файла не создаст
+              дублей.
+            } @else if (summary.imported_deals > 0 && summary.adjustments_created > 0) {
+              Сделки и корректировки записаны в портфель. Повторный импорт этого же файла не
+              создаст дублей.
+            } @else {
+              Сделки записаны в портфель. Повторный импорт этого же файла не создаст дублей.
+            }
+          </p>
+        </div>
+        <p-tag
+          [value]="summary.chain_ok ? 'Остатки сходятся' : 'Есть расхождения'"
+          [severity]="summary.chain_ok ? 'success' : 'warn'"
+          [rounded]="true"
+        />
+      </header>
+
+      <div class="import__cards">
+        <app-stat-card
+          label="Импортировано сделок"
+          [value]="summary.imported_deals.toString()"
+          icon="pi pi-check-circle"
+          severity="success"
+          hint="Новые операции в портфеле"
+        />
+        <app-stat-card
+          label="Пропущено"
+          [value]="summary.skipped_deals.toString()"
+          icon="pi pi-forward"
+          severity="warn"
+          hint="Проблемные и неподдерживаемые строки"
+        />
+        <app-stat-card
+          label="Дубли"
+          [value]="summary.duplicate_deals.toString()"
+          icon="pi pi-copy"
+          hint="Уже были импортированы ранее"
+        />
+        <app-stat-card
+          label="Создано активов"
+          [value]="summary.created_assets.toString()"
+          icon="pi pi-box"
+          severity="info"
+          hint="Новые бумаги по данным MOEX"
+        />
+        <app-stat-card
+          label="Создано корректировок"
+          [value]="summary.adjustments_created.toString()"
+          icon="pi pi-sliders-h"
+          severity="success"
+          hint="ADJUST_IN / ADJUST_OUT"
+        />
+        <app-stat-card
+          label="Корректировки пропущены"
+          [value]="summary.adjustments_skipped.toString()"
+          icon="pi pi-forward"
+          severity="warn"
+          hint="Не записаны в портфель"
+        />
+      </div>
+
+      <dl class="import__defs">
+        <dt>Сохранено алиасов</dt>
+        <dd class="mono">{{ summary.aliases_saved }}</dd>
+
+        <dt>Первая сделка</dt>
+        <dd>{{ summary.first_trade_date | date }}</dd>
+
+        <dt>Нужно обновить котировки</dt>
+        <dd>{{ summary.quotes_refresh_required ? 'Да' : 'Нет' }}</dd>
+      </dl>
+
+      @if (summary.warnings.length > 0) {
+        <div class="import__warnings">
+          <h3>Предупреждения</h3>
+          <ul>
+            @for (warning of summary.warnings; track $index) {
+              <li>{{ warning }}</li>
+            }
+          </ul>
+        </div>
+      }
+
+      <div class="import__actions">
+        <p-button
+          label="Открыть портфель"
+          icon="pi pi-briefcase"
+          (onClick)="openPortfolio()"
+        />
+        <p-button
+          label="Обновить котировки"
+          icon="pi pi-refresh"
+          severity="secondary"
+          [outlined]="true"
+          [loading]="refreshingQuotes()"
+          [disabled]="refreshingQuotes()"
+          (onClick)="refreshQuotes()"
+        />
+        <p-button
+          label="Импортировать ещё отчёт"
+          icon="pi pi-upload"
+          severity="secondary"
+          [text]="true"
+          (onClick)="reset()"
+        />
+      </div>
+
+      <div class="import__status" role="status" aria-live="polite">
+        @if (refreshingQuotes()) {
+          <span>Обновляем котировки…</span>
+        } @else if (quotesResult(); as quotes) {
+          <span>
+            Котировки: обновлено {{ quotes.updated }}, с ошибками {{ quotes.failed }}.
+          </span>
+        }
+      </div>
+    </section>
+  }
+
+  @if (!result()) {
+    <section class="import__panel" aria-labelledby="import-upload-title">
+      <header class="import__panel-head">
+        <div>
+          <h2 id="import-upload-title">Файл отчёта</h2>
+          <p class="import__hint">
+            Один файл <code>.xlsx</code> до 20 МБ. Поддерживается отчёт Т-Банка.
+          </p>
+        </div>
+      </header>
+
+      <div class="import__upload">
+        <div class="import__field">
+          <label class="import__label" for="broker-report-file">Файл отчёта</label>
+          <input
+            id="broker-report-file"
+            class="import__file-input"
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            aria-describedby="import-file-help"
+            [disabled]="committing()"
+            (change)="onFileSelected($event)"
+          />
+          <p class="import__hint" id="import-file-help">
+            Выберите один отчёт за период. Файл обрабатывается на локальном сервере.
+            @if (committing()) {
+              Выбор файла заблокирован до завершения импорта.
+            }
+          </p>
+        </div>
+
+        @if (selectedFile()) {
+          <div class="import__selected">
+            <div>
+              <p class="import__selected-name">{{ fileName() }}</p>
+              <p class="import__hint">{{ fileSize() }}</p>
+            </div>
+            <p-button
+              label="Сбросить"
+              icon="pi pi-times"
+              severity="secondary"
+              [text]="true"
+              [disabled]="previewLoading() || committing()"
+              (onClick)="reset()"
+            />
+          </div>
+        }
+
+        <div class="import__actions">
+          <p-button
+            label="Проверить отчёт"
+            icon="pi pi-search"
+            [loading]="previewLoading()"
+            [disabled]="!canPreview()"
+            (onClick)="previewReport()"
+          />
+        </div>
+      </div>
+
+      <div class="import__status" role="status" aria-live="polite">
+        @if (previewLoading()) {
+          <span>Проверяем отчёт и сверяем остатки…</span>
+        } @else if (!selectedFile()) {
+          <span>Файл ещё не выбран.</span>
+        } @else if (preview()) {
+          <span>Предпросмотр готов. Проверьте данные ниже.</span>
+        }
+      </div>
+    </section>
+  }
+
+  @if (previewLoading() && !preview()) {
+    <app-loading-skeleton [rows]="4" [cards]="3" />
+  }
+
+  @if (previewError(); as error) {
+    <app-error-state
+      title="Не удалось проверить отчёт"
+      [message]="error.message"
+      (retry)="retryPreview()"
+    />
+  }
+
+  @if (preview(); as data) {
+    <section class="import__panel" aria-labelledby="import-preview-title">
+      <header class="import__panel-head">
+        <div>
+          <h2 id="import-preview-title">Предпросмотр импорта</h2>
+          <p class="import__hint">
+            Брокер: <strong>{{ data.broker }}</strong>
+            <span class="import__dot" aria-hidden="true">·</span>
+            Период: {{ data.period.date_from | date }} — {{ data.period.date_to | date }}
+            @if (data.period.report_date) {
+              <span class="import__dot" aria-hidden="true">·</span>
+              Отчёт от {{ data.period.report_date | date }}
+            }
+          </p>
+        </div>
+        <p class="import__sha mono">SHA-256: {{ data.sha256 }}</p>
+      </header>
+
+      <div class="import__cards">
+        <app-stat-card
+          label="Всего сделок"
+          [value]="data.counts.deals_total.toString()"
+          icon="pi pi-list"
+          hint="Строки раздела 1.1"
+        />
+        <app-stat-card
+          label="К импорту"
+          [value]="data.counts.deals_import.toString()"
+          icon="pi pi-check"
+          severity="success"
+          hint="Будут записаны в портфель"
+        />
+        <app-stat-card
+          label="Дубли"
+          [value]="data.counts.deals_duplicate.toString()"
+          icon="pi pi-copy"
+          hint="Уже есть в базе"
+        />
+        <app-stat-card
+          label="Пропуски"
+          [value]="data.counts.deals_skipped.toString()"
+          icon="pi pi-forward"
+          severity="warn"
+          hint="TQTF, РЕПО и подобные"
+        />
+        <app-stat-card
+          label="Ошибки сделок"
+          [value]="data.counts.deals_error.toString()"
+          icon="pi pi-exclamation-triangle"
+          severity="danger"
+          hint="Требуют отдельного решения"
+        />
+        <app-stat-card
+          label="Ошибки разбора"
+          [value]="data.counts.parse_issues_error.toString()"
+          icon="pi pi-file-excel"
+          severity="danger"
+          hint="Строки, которые не удалось прочитать"
+        />
+      </div>
+
+      @if (data.counts.adjustments_total > 0) {
+        <h3>Корректировки по остаткам 3.1</h3>
+        <p class="import__hint">
+          Корректировка меняет только количество бумаги, но не стоимость и не среднюю цену.
+        </p>
+
+        <div class="import__cards">
+          <app-stat-card
+            label="Всего корректировок"
+            [value]="data.counts.adjustments_total.toString()"
+            icon="pi pi-sliders-h"
+            hint="Расхождения остатков 3.1"
+          />
+          <app-stat-card
+            label="Зачисления"
+            [value]="data.counts.adjustments_in.toString()"
+            icon="pi pi-plus-circle"
+            severity="success"
+            hint="ADJUST_IN"
+          />
+          <app-stat-card
+            label="Списания"
+            [value]="data.counts.adjustments_out.toString()"
+            icon="pi pi-minus-circle"
+            severity="warn"
+            hint="ADJUST_OUT"
+          />
+          <app-stat-card
+            label="Дубли"
+            [value]="data.counts.adjustments_duplicate.toString()"
+            icon="pi pi-copy"
+            hint="Уже применены ранее"
+          />
+          <app-stat-card
+            label="Ошибки"
+            [value]="data.counts.adjustments_error.toString()"
+            icon="pi pi-exclamation-triangle"
+            severity="danger"
+            hint="Нужно сопоставить актив"
+          />
+        </div>
+      }
+
+      <p-tabs [value]="activeTab()" (valueChange)="onTabChange($event)">
+        <p-tablist>
+          <p-tab value="deals">Сделки</p-tab>
+          <p-tab value="adjustments">Корректировки</p-tab>
+          <p-tab value="skipped">Пропущено</p-tab>
+          <p-tab value="chain">Сверка остатков</p-tab>
+          <p-tab value="assets">Активы</p-tab>
+          <p-tab value="issues">Проблемы</p-tab>
+        </p-tablist>
+
+        <p-tabpanels>
+          <p-tabpanel value="deals" [lazy]="true">
+            <h3 id="import-deals-title">Сделки отчёта</h3>
+
+            @if (deals().length === 0) {
+              <app-empty-state
+                icon="pi pi-list"
+                title="Сделок в отчёте нет"
+                message="В разделе 1.1 не найдено ни одной сделки."
+              />
+            } @else {
+              <div class="import__table-wrap">
+                <p-table
+                  [value]="deals()"
+                  dataKey="row_number"
+                  [paginator]="true"
+                  [rows]="10"
+                  [rowsPerPageOptions]="[10, 25, 50]"
+                  [scrollable]="true"
+                  size="small"
+                  styleClass="import-table"
+                  [tableStyle]="{ 'min-width': '1180px' }"
+                  [pt]="{ table: { 'aria-labelledby': 'import-deals-title' } }"
+                >
+                  <ng-template pTemplate="header">
+                    <tr>
+                      <th scope="col">Строка</th>
+                      <th scope="col">Дата</th>
+                      <th scope="col">Код</th>
+                      <th scope="col">Актив</th>
+                      <th scope="col">Операция</th>
+                      <th scope="col" class="text-right">Количество</th>
+                      <th scope="col" class="text-right">Цена</th>
+                      <th scope="col" class="text-right">Сумма</th>
+                      <th scope="col">Статус</th>
+                      <th scope="col">Причина</th>
+                      <th scope="col">Сопоставление</th>
+                    </tr>
+                  </ng-template>
+
+                  <ng-template pTemplate="body" let-deal>
+                    <tr>
+                      <td class="mono">{{ deal.row_number }}</td>
+                      <td class="import__nowrap">{{ deal.trade_date | date }}</td>
+                      <td class="mono">{{ deal.code }}</td>
+                      <td>
+                        <span class="import__name">{{ deal.asset_name }}</span>
+                        @if (deal.isin) {
+                          <span class="import__sub mono">{{ deal.isin }}</span>
+                        }
+                      </td>
+                      <td>{{ operationTypeLabel(deal.side) }}</td>
+                      <td class="text-right mono">{{ deal.quantity }}</td>
+                      <td class="text-right mono">
+                        {{ deal.price | price }}
+                        @if (deal.price_currency === 'PERCENT') {
+                          <span aria-hidden="true"> %</span>
+                        }
+                      </td>
+                      <td class="text-right mono">{{ deal.amount_total | money }}</td>
+                      <td>
+                        <p-tag
+                          [value]="dealStatusLabel(deal.status)"
+                          [severity]="dealStatusSeverity(deal.status)"
+                          [rounded]="true"
+                        />
+                      </td>
+                      <td class="import__reason">{{ deal.reason ?? '—' }}</td>
+                      <td>
+                        @if (deal.asset_resolution) {
+                          <p-tag
+                            [value]="assetStatusLabel(deal.asset_resolution)"
+                            [severity]="assetStatusSeverity(deal.asset_resolution)"
+                            [rounded]="true"
+                          />
+                          @if (deal.asset_id; as assetId) {
+                            <a class="import__asset-link mono" [routerLink]="['/assets', assetId]">
+                              #{{ assetId }}
+                            </a>
+                          }
+                        } @else {
+                          —
+                        }
+                      </td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
+          </p-tabpanel>
+
+          <p-tabpanel value="adjustments" [lazy]="true">
+            <h3 id="import-adjustments-title">Корректировки по остаткам 3.1</h3>
+            <p class="import__hint">
+              Корректировка меняет только количество бумаги, не стоимость и не среднюю цену.
+              Зачисление и списание строятся по расхождению между сделками и остатками отчёта.
+            </p>
+
+            @if (adjustments().length === 0) {
+              <app-empty-state
+                icon="pi pi-sliders-h"
+                title="Корректировок нет"
+                message="Остатки отчёта совпадают с операциями и базой."
+              />
+            } @else {
+              <div class="import__table-wrap">
+                <p-table
+                  [value]="adjustments()"
+                  [paginator]="true"
+                  [rows]="10"
+                  [rowsPerPageOptions]="[10, 25, 50]"
+                  [scrollable]="true"
+                  size="small"
+                  styleClass="import-table"
+                  [tableStyle]="{ 'min-width': '1040px' }"
+                  [pt]="{ table: { 'aria-labelledby': 'import-adjustments-title' } }"
+                >
+                  <ng-template pTemplate="header">
+                    <tr>
+                      <th scope="col">ISIN</th>
+                      <th scope="col">Код</th>
+                      <th scope="col">Актив</th>
+                      <th scope="col">Направление</th>
+                      <th scope="col" class="text-right">Количество</th>
+                      <th scope="col">Причина</th>
+                      <th scope="col">Сопоставление</th>
+                      <th scope="col">Статус</th>
+                    </tr>
+                  </ng-template>
+
+                  <ng-template pTemplate="body" let-adjustment>
+                    <tr>
+                      <td class="mono">{{ adjustment.isin ?? '—' }}</td>
+                      <td class="mono">{{ adjustment.code }}</td>
+                      <td class="import__name">{{ adjustment.name }}</td>
+                      <td>{{ adjustmentDirectionLabel(adjustment.direction) }}</td>
+                      <td class="text-right mono">{{ adjustment.quantity }}</td>
+                      <td class="import__reason">{{ adjustment.reason }}</td>
+                      <td>
+                        @if (adjustment.asset_resolution) {
+                          <p-tag
+                            [value]="assetStatusLabel(adjustment.asset_resolution)"
+                            [severity]="assetStatusSeverity(adjustment.asset_resolution)"
+                            [rounded]="true"
+                          />
+                          @if (adjustment.asset_id; as assetId) {
+                            <a class="import__asset-link mono" [routerLink]="['/assets', assetId]">
+                              #{{ assetId }}
+                            </a>
+                          }
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        <p-tag
+                          [value]="adjustmentStatusLabel(adjustment.status)"
+                          [severity]="adjustmentStatusSeverity(adjustment.status)"
+                          [rounded]="true"
+                        />
+                      </td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
+          </p-tabpanel>
+
+          <p-tabpanel value="skipped" [lazy]="true">
+            <h3 id="import-skipped-title">Пропущенные и проблемные сделки</h3>
+
+            @if (skippedDeals().length === 0) {
+              <app-empty-state
+                icon="pi pi-check-circle"
+                title="Пропусков нет"
+                message="Все сделки отчёта можно импортировать или они уже есть в базе."
+              />
+            } @else {
+              <div class="import__table-wrap">
+                <p-table
+                  [value]="skippedDeals()"
+                  dataKey="row_number"
+                  [paginator]="true"
+                  [rows]="10"
+                  [rowsPerPageOptions]="[10, 25, 50]"
+                  [scrollable]="true"
+                  size="small"
+                  styleClass="import-table"
+                  [tableStyle]="{ 'min-width': '860px' }"
+                  [pt]="{ table: { 'aria-labelledby': 'import-skipped-title' } }"
+                >
+                  <ng-template pTemplate="header">
+                    <tr>
+                      <th scope="col">Строка</th>
+                      <th scope="col">Дата</th>
+                      <th scope="col">Код</th>
+                      <th scope="col">Операция</th>
+                      <th scope="col" class="text-right">Количество</th>
+                      <th scope="col">Статус</th>
+                      <th scope="col">Причина</th>
+                    </tr>
+                  </ng-template>
+
+                  <ng-template pTemplate="body" let-deal>
+                    <tr>
+                      <td class="mono">{{ deal.row_number }}</td>
+                      <td class="import__nowrap">{{ deal.trade_date | date }}</td>
+                      <td class="mono">{{ deal.code }}</td>
+                      <td>{{ operationTypeLabel(deal.side) }}</td>
+                      <td class="text-right mono">{{ deal.quantity }}</td>
+                      <td>
+                        <p-tag
+                          [value]="dealStatusLabel(deal.status)"
+                          [severity]="dealStatusSeverity(deal.status)"
+                          [rounded]="true"
+                        />
+                      </td>
+                      <td class="import__reason">{{ deal.reason ?? '—' }}</td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
+          </p-tabpanel>
+
+          <p-tabpanel value="chain" [lazy]="true">
+            <h3 id="import-chain-title">Сверка остатков по ISIN</h3>
+
+            @if (chain().length === 0) {
+              <app-empty-state
+                icon="pi pi-balance-scale"
+                title="Строк сверки нет"
+                message="В разделе 3.1 отчёта не найдено остатков."
+              />
+            } @else {
+              <div class="import__table-wrap">
+                <p-table
+                  [value]="chain()"
+                  [paginator]="true"
+                  [rows]="10"
+                  [rowsPerPageOptions]="[10, 25, 50]"
+                  [scrollable]="true"
+                  size="small"
+                  styleClass="import-table"
+                  [tableStyle]="{ 'min-width': '1120px' }"
+                  [pt]="{ table: { 'aria-labelledby': 'import-chain-title' } }"
+                >
+                  <ng-template pTemplate="header">
+                    <tr>
+                      <th scope="col">Код</th>
+                      <th scope="col">Актив</th>
+                      <th scope="col">ISIN</th>
+                      <th scope="col" class="text-right">Остаток в базе</th>
+                      <th scope="col" class="text-right">Остаток в отчёте</th>
+                      <th scope="col" class="text-right">Сделки, нетто</th>
+                      <th scope="col" class="text-right">Расчётный остаток</th>
+                      <th scope="col" class="text-right">Остаток отчёта</th>
+                      <th scope="col">Статус</th>
+                      <th scope="col">Причина</th>
+                    </tr>
+                  </ng-template>
+
+                  <ng-template pTemplate="body" let-row>
+                    <tr>
+                      <td class="mono">{{ row.code }}</td>
+                      <td class="import__name">{{ row.name }}</td>
+                      <td class="mono">{{ row.isin ?? '—' }}</td>
+                      <td class="text-right mono">{{ row.opening_db }}</td>
+                      <td class="text-right mono">{{ row.opening_report }}</td>
+                      <td class="text-right mono">{{ row.deals_net }}</td>
+                      <td class="text-right mono">{{ row.computed_closing }}</td>
+                      <td class="text-right mono">{{ row.report_closing }}</td>
+                      <td>
+                        <p-tag
+                          [value]="chainStatusLabel(row.status)"
+                          [severity]="chainStatusSeverity(row.status)"
+                          [rounded]="true"
+                        />
+                        @if (row.severity) {
+                          <span class="import__severity">{{ severityLabel(row.severity) }}</span>
+                        }
+                      </td>
+                      <td class="import__reason">{{ row.reason }}</td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
+          </p-tabpanel>
+
+          <p-tabpanel value="assets" [lazy]="true">
+            <h3 id="import-assets-title">Активы отчёта</h3>
+
+            @if (unresolvedAssets().length > 0) {
+              <section class="import__mapping" aria-labelledby="import-mapping-title">
+                <h4 id="import-mapping-title">Сопоставьте неизвестные активы</h4>
+                <p class="import__hint">
+                  Для кодов ниже не нашлось бумаги в базе и на MOEX. Выберите локальный актив —
+                  маппинг будет применён к предпросмотру и сохранён для импорта.
+                </p>
+
+                @if (assetsError()) {
+                  <div class="import__alert" role="alert">
+                    <span>Не удалось загрузить локальные активы.</span>
+                    <p-button
+                      label="Повторить"
+                      icon="pi pi-refresh"
+                      severity="secondary"
+                      [text]="true"
+                      (onClick)="loadAssets()"
+                    />
+                  </div>
+                }
+
+                <div class="import__mapping-grid">
+                  @for (asset of unresolvedAssets(); track asset.code) {
+                    <div class="import__field">
+                      <label class="import__label" [attr.for]="'import-map-' + asset.code">
+                        {{ asset.code }} · {{ asset.name }}
+                      </label>
+                      @if (asset.isin) {
+                        <span class="import__hint mono">ISIN {{ asset.isin }}</span>
+                      }
+                      <p-select
+                        [inputId]="'import-map-' + asset.code"
+                        [options]="mappingOptionsFor(asset)"
+                        optionLabel="label"
+                        optionValue="value"
+                        [filter]="true"
+                        filterBy="label"
+                        placeholder="Выберите актив"
+                        [ngModel]="mappingSelection()[asset.code] ?? null"
+                        (ngModelChange)="onMappingChange(asset.code, $event)"
+                        [ariaLabel]="'Сопоставить код ' + asset.code"
+                      />
+                      <span class="import__hint">{{ mappingTypeHint(asset) }}</span>
+                    </div>
+                  }
+                </div>
+
+                <div class="import__actions">
+                  <p-button
+                    label="Применить маппинг"
+                    icon="pi pi-link"
+                    [loading]="previewLoading()"
+                    [disabled]="!hasPendingMapping() || previewLoading()"
+                    (onClick)="applyMapping()"
+                  />
+                  @if (appliedMappings() > 0) {
+                    <p-button
+                      label="Очистить маппинг"
+                      icon="pi pi-times"
+                      severity="secondary"
+                      [outlined]="true"
+                      [disabled]="previewLoading()"
+                      (onClick)="clearMapping()"
+                    />
+                  }
+                </div>
+              </section>
+            }
+
+            @if (data.assets.length === 0) {
+              <app-empty-state
+                icon="pi pi-box"
+                title="Активов нет"
+                message="В отчёте не найдено уникальных кодов активов."
+              />
+            } @else {
+              <div class="import__table-wrap">
+                <p-table
+                  [value]="data.assets"
+                  dataKey="code"
+                  [paginator]="true"
+                  [rows]="10"
+                  [rowsPerPageOptions]="[10, 25, 50]"
+                  [scrollable]="true"
+                  size="small"
+                  styleClass="import-table"
+                  [tableStyle]="{ 'min-width': '1120px' }"
+                  [pt]="{ table: { 'aria-labelledby': 'import-assets-title' } }"
+                >
+                  <ng-template pTemplate="header">
+                    <tr>
+                      <th scope="col">Код</th>
+                      <th scope="col">Название</th>
+                      <th scope="col">ISIN</th>
+                      <th scope="col">Площадка</th>
+                      <th scope="col">Статус</th>
+                      <th scope="col" class="text-right">Сделок</th>
+                      <th scope="col">Финальный остаток</th>
+                      <th scope="col">Актив</th>
+                    </tr>
+                  </ng-template>
+
+                  <ng-template pTemplate="body" let-asset>
+                    <tr>
+                      <td class="mono">{{ asset.code }}</td>
+                      <td class="import__name">{{ asset.name }}</td>
+                      <td class="mono">{{ asset.isin ?? '—' }}</td>
+                      <td class="mono">{{ asset.board ?? '—' }}</td>
+                      <td>
+                        <p-tag
+                          [value]="assetStatusLabel(asset.status)"
+                          [severity]="assetStatusSeverity(asset.status)"
+                          [rounded]="true"
+                        />
+                      </td>
+                      <td class="text-right mono">{{ asset.deal_count }}</td>
+                      <td>
+                        @if (asset.closed) {
+                          <p-tag
+                            value="Закрытая/делистингованная"
+                            severity="warn"
+                            [rounded]="true"
+                          />
+                          <span class="import__sub">
+                            Финальный остаток {{ asset.final_quantity ?? 0 }} — может быть
+                            пропущена
+                          </span>
+                        } @else {
+                          <span class="mono">{{ asset.final_quantity ?? '—' }}</span>
+                        }
+                      </td>
+                      <td>
+                        @if (asset.asset_id; as assetId) {
+                          <a class="import__asset-link mono" [routerLink]="['/assets', assetId]">
+                            #{{ assetId }}
+                          </a>
+                        } @else {
+                          —
+                        }
+                      </td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
+          </p-tabpanel>
+
+          <p-tabpanel value="issues" [lazy]="true">
+            <h3 id="import-issues-title">Проблемы отчёта</h3>
+
+            @if (issues().length === 0) {
+              <app-empty-state
+                icon="pi pi-check-circle"
+                title="Проблем нет"
+                message="Предупреждений и ошибок в отчёте не найдено."
+              />
+            } @else {
+              <div class="import__table-wrap">
+                <p-table
+                  [value]="issues()"
+                  [paginator]="true"
+                  [rows]="10"
+                  [rowsPerPageOptions]="[10, 25, 50]"
+                  [scrollable]="true"
+                  size="small"
+                  styleClass="import-table"
+                  [tableStyle]="{ 'min-width': '780px' }"
+                  [pt]="{ table: { 'aria-labelledby': 'import-issues-title' } }"
+                >
+                  <ng-template pTemplate="header">
+                    <tr>
+                      <th scope="col">Уровень</th>
+                      <th scope="col">Код</th>
+                      <th scope="col">Раздел</th>
+                      <th scope="col" class="text-right">Строка</th>
+                      <th scope="col">Сообщение</th>
+                    </tr>
+                  </ng-template>
+
+                  <ng-template pTemplate="body" let-issue>
+                    <tr>
+                      <td>
+                        <p-tag
+                          [value]="severityLabel(issue.severity)"
+                          [severity]="severityTag(issue.severity)"
+                          [rounded]="true"
+                        />
+                      </td>
+                      <td class="mono">{{ issue.code }}</td>
+                      <td class="mono">{{ issue.section }}</td>
+                      <td class="text-right mono">{{ issue.row_number ?? '—' }}</td>
+                      <td class="import__reason">{{ issue.message }}</td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
+          </p-tabpanel>
+        </p-tabpanels>
+      </p-tabs>
+
+      @if (previewLoading()) {
+        <div class="import__refreshing" role="status" aria-live="polite">
+          <p-progressSpinner strokeWidth="4" ariaLabel="Обновление предпросмотра" />
+          <span class="visually-hidden">Обновляем предпросмотр</span>
+        </div>
+      }
+    </section>
+  }
+
+  @if (preview(); as data) {
+    @if (!result()) {
+      <section class="import__panel" aria-labelledby="import-commit-title">
+        <header class="import__panel-head">
+          <div>
+            <h2 id="import-commit-title">Подтверждение импорта</h2>
+            <p class="import__hint">
+              Будет импортировано сделок: <strong>{{ data.counts.deals_import }}</strong>.
+              Будет создано корректировок: <strong>{{ plannedAdjustments().length }}</strong>.
+              Пропущено: {{ data.counts.deals_skipped }}, дублей: {{ data.counts.deals_duplicate }},
+              ошибок сделок: {{ data.counts.deals_error }}, ошибок разбора:
+              {{ data.counts.parse_issues_error }}. Корректировки с ошибкой/без актива:
+              {{ data.counts.adjustments_error }}.
+            </p>
+          </div>
+        </header>
+
+        <div class="import__flags">
+          <div class="import__check">
+            <p-checkbox
+              inputId="import-allow-skips"
+              [binary]="true"
+              [ngModel]="allowSkips()"
+              (ngModelChange)="allowSkips.set($event)"
+            />
+            <div>
+              <label class="import__label" for="import-allow-skips">
+                Пропускать проблемные сделки, корректировки и активы
+              </label>
+              <p class="import__hint">
+                Ошибочные строки, продажи в минус, корректировки без актива и активы, которые
+                не удалось создать на MOEX, будут пропущены. Если импорт уже вернул ошибку
+                MOEX, включите флажок и повторите.
+              </p>
+              @if (requiresSkips()) {
+                <p class="import__hint">Для этого отчёта флажок обязателен.</p>
+              }
+            </div>
+          </div>
+
+          @if (requiresMismatchAck()) {
+            <div class="import__check">
+              <p-checkbox
+                inputId="import-accept-mismatches"
+                [binary]="true"
+                [ngModel]="acceptMismatches()"
+                (ngModelChange)="acceptMismatches.set($event)"
+              />
+              <div>
+                <label class="import__label" for="import-accept-mismatches">
+                  Импортировать несмотря на расхождения
+                </label>
+                <p class="import__hint">
+                  Остатки не сходятся с базой или отчёт требует подтверждения цепочки. Проверьте
+                  вкладку «Сверка остатков».
+                </p>
+              </div>
+            </div>
+          }
+
+          @if (!requiresSkips() && !requiresMismatchAck() && data.can_commit && parseIssuesError() === 0) {
+            <p class="import__ok">
+              <i class="pi pi-check-circle" aria-hidden="true"></i>
+              Расхождений нет — можно импортировать.
+            </p>
+          }
+        </div>
+
+        @if (appliedMappings() > 0) {
+          <p class="import__hint">
+            Ручной маппинг ({{ appliedMappings() }}): {{ appliedMappingText() }}.
+          </p>
+        }
+
+        @if (commitError(); as error) {
+          <div #commitAlert class="import__alert" role="alert" tabindex="-1">
+            <strong>Импорт не выполнен.</strong>
+            <span>{{ error.message }}</span>
+            @if (error.status === 502) {
+              <span>
+                Включите «Пропускать проблемные сделки, корректировки и активы» и повторите
+                импорт.
+              </span>
+            }
+            <p-button
+              label="Обновить предпросмотр"
+              icon="pi pi-refresh"
+              severity="secondary"
+              [text]="true"
+              [disabled]="previewLoading()"
+              (onClick)="previewReport()"
+            />
+          </div>
+        }
+
+        <div class="import__actions">
+          <p-button
+            [label]="adjustmentOnly() ? 'Импортировать изменения' : 'Импортировать сделки'"
+            icon="pi pi-download"
+            [loading]="committing()"
+            [disabled]="!canCommit()"
+            (onClick)="commit()"
+          />
+          @if (blockingReason()) {
+            <p class="import__hint" role="status">{{ blockingReason() }}</p>
+          }
+        </div>
+      </section>
+    }
+  }
+</div>

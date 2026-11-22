@@ -2,11 +2,13 @@
 
 Локальный REST API для учета одного инвестиционного портфеля: акции и облигации
 РФ, операции покупки/продажи, средневзвешенная цена, котировки MOEX ISS, купоны,
-амортизация, дивиденды, дашборд, резервные копии и экспорт.
+амортизация, дивиденды, импорт брокерских отчётов, дашборд, резервные копии и
+экспорт.
 
 - Python 3.12, FastAPI, SQLAlchemy 2 (sync), SQLite (WAL), Alembic, Pydantic v2.
 - MOEX ISS через `httpx`, дивиденды TradeAlmanac через официальный пакет `tradealmanac`,
   повторы `tenacity`, планировщик `APScheduler`.
+- Импорт XLSX Т-Банка: `openpyxl` + `python-multipart` для multipart-загрузки.
 - Деньги хранятся в копейках, цены — в миллионных долях рубля, без `float`.
 - Swagger UI: `/docs`, OpenAPI JSON: `/openapi.json`.
 - Спецификация: [`../docs/BACKEND_PLAN.md`](../docs/BACKEND_PLAN.md).
@@ -118,10 +120,104 @@ Seed не обращается к сети и создает:
 - Дашборд и история: `GET /api/dashboard?period=1M|3M|1Y|ALL`,
   `GET /api/snapshots?period=`.
 - Настройки: `GET/PATCH /api/settings`.
+- Импорт отчётов: `POST /api/imports/broker/preview`,
+  `POST /api/imports/broker/commit` (multipart; подробности ниже).
 - Backup и экспорт: `POST /api/backup`, `GET /api/export?format=json|csv`.
 
 Формат ошибок единый: `{"error": {"code", "message", "details"}}`, деньги и
 цены в ответах — строки (`"1234.56"`, `"110.000000"`).
+
+## Импорт брокерского отчёта
+
+Пользовательский сценарий, ограничения и типовые расхождения описаны в
+[`../docs/BROKER_IMPORT.md`](../docs/BROKER_IMPORT.md). Точки входа UI: sidebar,
+ссылка «Импорт отчёта» в «Портфеле» и карточка в «Настройках». Реальный импорт
+2022–2026 выполнен 2026-11-22: **477 операций**, 37 активов, 36 алиасов,
+финальные позиции по не-фондам сходятся, `income=0`. Кратко для backend:
+
+### API
+
+```text
+POST /api/imports/broker/preview
+  multipart: file, asset_map?
+POST /api/imports/broker/commit
+  multipart: file, asset_map?, allow_skips=false,
+             accept_mismatches=false, expected_sha256?
+```
+
+- Preview read-only: парсит XLSX, строит план сделок и корректировок, резолвит
+  активы, сверяет остатки 3.1 по ISIN и возвращает `sha256`, счётчики, сделки,
+  активы, `adjustments`, цепочку, issues,
+  `chain_ok`/`can_commit`/`requires_confirmation`.
+- Commit проверяет `expected_sha256`, заново строит preview и пишет всё одной
+  транзакцией через `commit_import`. Повторный импорт — идемпотентный no-op.
+- `asset_map` — JSON `{"CODE": asset_id}` до 10 КБ/1000 записей; проверяется до
+  чтения файла. `allow_skips` пропускает parser/deal-ошибки, ошибки
+  корректировок, `UNRESOLVED`, отсутствие MOEX-клиента, сбой создания актива и
+  сбой bondization: затронутые сделки не импортируются, причина попадает в
+  `warnings`. `accept_mismatches` подтверждает расхождения цепочки и фондовые
+  `UNSUPPORTED`. `OVERSOLD` требует оба флага.
+- **Adjustments:** расхождения 3.1 закрываются `ADJUST_IN/ADJUST_OUT`
+  (`price_micro=1`, `trade_date=period_from` для IN и `period_to` для OUT).
+  Меняется только количество, cost/face basis не пересчитывается; полное
+  закрытие обнуляет базис. Идемпотентность —
+  `broker:adjust:{broker}:{period_to}:{isin}:{direction}`.
+- **Фонды** (`TQTF`/ПАИ/ETF/БПИФ) — `SKIPPED`, без актива и FUND-типа.
+  **РЕПО/ВНБ/СПБ/SPBRU** импортируются как обычные `BUY/SELL`, если код/ISIN
+  резолвится; площадка создания берётся из актива/MOEX, исходная — в `note` +
+  `VENUE_MAPPED`.
+- **`income` не меняется:** раздел 2 не читается, bondization вызывается с
+  `include_coupons=False`; создаются/обновляются только амортизации, не купоны.
+- Загрузка: только `.xlsx`, до 20 МБ; ZIP проверяется до `openpyxl` (до 200 МБ
+  распакованных, не более 10 000 частей). Дополнительно: лист ≤ 10 000 строк и
+  256 колонок, merged ≤ 20 000 диапазонов и 5 000 000 клеток, XML листа ≤ 32 МБ;
+  иначе безопасная ошибка без обхода клеток. Ошибки — `400/409/413/422/502` с
+  кодами `IMPORT_*`; parser-коды `SHEET_NOT_FOUND`/`SECTION_NOT_FOUND`/
+  `HEADER_NOT_FOUND`/`PERIOD_NOT_FOUND`/`ROW_INVALID` отдаются как `422`,
+  `SHEET_TOO_LARGE` — как `400`.
+
+### CLI
+
+```bash
+uv run python -m app.scripts.import_broker_report <file> --preview
+uv run python -m app.scripts.import_broker_report <file> --commit \
+  --asset-map '{"NVTK": 12}' --allow-skips --accept-mismatches \
+  --expected-sha256 <hex> --json
+```
+
+Режим по умолчанию — preview. Exit codes: `0` — готово/успех (есть сделки или
+корректировки), `2` — preview не готов или писать нечего, `1` — ошибка.
+`--json` печатает машиночитаемый результат, ошибки идут в stderr.
+
+### Сброс базы
+
+```bash
+uv run alembic upgrade head
+uv run python -m app.scripts.reset_portfolio --yes
+```
+
+Скрипт всегда создаёт backup через `backup_service`, затем удаляет `operation`,
+`income`, `quote`, `bond_amortization`, `portfolio_snapshot`,
+`broker_asset_alias` и `asset`; портфель и пользовательские настройки
+сохраняются. Без `--yes` данные не удаляются. Требуется мигрированная схема.
+
+### Ограничения импорта
+
+- Только Т-Банк, XLSX, один файл за раз; раздел 1.1 — источник сделок,
+  3.1/4.1 — для сверки и маппинга.
+- Не импортируются раздел 2 (купоны/дивиденды), 1.2/1.3, фонды
+  (`TQTF`/ПАИ/ETF/БПИФ), комиссии и НКД. Фонды не получают FUND-тип; их остатки
+  в 3.1 остаются `UNSUPPORTED`. Импорт не создаёт и не обновляет `income`.
+- РЕПО/ВНБ/СПБ/`SPBRU` — обычные `BUY/SELL` при резолве кода/ISIN, не отдельный
+  тип операции. Корпоративные действия/сплиты/переводы закрываются
+  `ADJUST_IN/OUT` и меняют только количество, не cost basis.
+- Маппинг неизвестных кодов — только по локальным активам; MOEX-поиск/создание
+  из маппинга — после merge.
+- Нет отката партии: идемпотентность по `external_id`, для пересбора — backup и
+  `reset_portfolio`.
+- Входящие остатки автоматически не создаются; цепочка начинается с года
+  открытия счёта.
+- После импорта котировки нужно догрузить отдельно: `POST /api/quotes/refresh`.
 
 ## Backup и экспорт
 
@@ -148,10 +244,12 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-Тесты не используют сеть: ответы MOEX подменяются `respx` и фикстурами.
-Текущее состояние: **461 passed**, покрытие **98%** (сервисы — 98.6%,
-провайдеры — 95.1%). Если `uv` не в `PATH`, используйте `python -m uv run ...`
-для любой команды.
+Тесты не используют сеть: ответы MOEX подменяются `respx` и фикстурами,
+брокерский парсер проверяется на обезличенном XLSX. Текущее состояние:
+**788 passed**, покрытие **98%** (сервисы — 98.6%, провайдеры — 95.1%). Если
+`uv` не в `PATH`, используйте `python -m uv run ...` для любой команды. Все
+проверки (ruff, pytest, frontend tests/build) запускаются из корня через
+`.\verify.ps1`.
 
 ## Передача frontend
 
@@ -181,6 +279,10 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/app/api/schema.
   удалите `data/investments.db` (и `-wal`/`-shm`, если есть), затем выполните
   `uv run alembic upgrade head` и `uv run python -m app.scripts.seed_demo`.
   В PowerShell: `Remove-Item data/investments.db*`.
+- **Сбросить данные портфеля перед импортом отчёта** — используйте
+  `uv run python -m app.scripts.reset_portfolio --yes`: он создаст backup и
+  сохранит портфель/настройки. Не удаляйте БД вручную, если нужна история
+  импорта.
 
 ## Статус реализации
 
@@ -196,3 +298,5 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/app/api/schema.
 | 7. Дашборд и snapshots | ✅ готово |
 | 8. Настройки, backup, export | ✅ готово |
 | 9. Тесты, OpenAPI, README, seed demo | ✅ готово |
+| 10. Импорт брокерских отчётов | ✅ готово |
+| 11. Phase 6: adjustments, РЕПО/СПБ, фонды | ✅ готово |

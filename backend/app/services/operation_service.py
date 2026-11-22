@@ -83,9 +83,10 @@ def create_operation(
 ) -> Operation:
     """Create an operation and validate the whole history of the asset."""
 
+    _ensure_manual_type(type)
     asset = asset_service.get_asset(session, asset_id)
     _ensure_quantity(quantity)
-    normalized = _normalize_price(session, asset, trade_date, price, price_type)
+    normalized = normalize_price(session, asset, trade_date, price, price_type)
     portfolio = portfolio_service.ensure_default_portfolio(session, commit=False)
 
     operation = Operation(
@@ -122,6 +123,9 @@ def update_operation(session: Session, operation_id: int, changes: dict) -> Oper
     """
 
     operation = get_operation(session, operation_id)
+    _ensure_manual_type(operation.type)
+    if "type" in changes:
+        _ensure_manual_type(changes["type"])
     asset = asset_service.get_asset(session, operation.asset_id)
     try:
         _apply_changes(session, asset, operation, changes)
@@ -135,9 +139,15 @@ def update_operation(session: Session, operation_id: int, changes: dict) -> Oper
 
 
 def delete_operation(session: Session, operation_id: int) -> None:
-    """Delete an operation if the remaining history stays valid."""
+    """Delete a manual operation if the remaining history stays valid.
+
+    Adjustment rows are derived from the broker report's 3.1 reconciliation;
+    deleting one by hand would erase its evidence. They can only be replaced by
+    re-importing the report, so manual deletion is rejected like manual edits.
+    """
 
     operation = get_operation(session, operation_id)
+    _ensure_deletable(operation)
     asset_id = operation.asset_id
     try:
         session.delete(operation)
@@ -162,11 +172,11 @@ def _apply_changes(session: Session, asset: Asset, operation: Operation, changes
     price_type = changes.get("price_type", operation.input_price_type)
 
     if "price" in changes:
-        normalized = _normalize_price(session, asset, trade_date, changes["price"], price_type)
+        normalized = normalize_price(session, asset, trade_date, changes["price"], price_type)
         _assign_normalized(operation, normalized)
     elif "trade_date" in changes:
         price = _price_to_reenter(session, asset, operation, trade_date, price_type)
-        normalized = _normalize_price(session, asset, trade_date, price, price_type)
+        normalized = normalize_price(session, asset, trade_date, price, price_type)
         _assign_normalized(operation, normalized)
     elif price_type is not operation.input_price_type:
         _switch_price_type(session, asset, operation, trade_date, price_type)
@@ -264,7 +274,7 @@ def _reject_percent_for_stock(asset: Asset, price_type: PriceType) -> None:
     )
 
 
-def _normalize_price(
+def normalize_price(
     session: Session,
     asset: Asset,
     trade_date: date,
@@ -332,6 +342,37 @@ def _normalize_price(
     )
 
 
+def _ensure_manual_type(operation_type: OperationType) -> None:
+    """Reject adjustment operations at the manual CRUD boundary.
+
+    ``ADJUST_IN``/``ADJUST_OUT`` are reconciliation entries created directly by
+    the broker import. Letting a user add or retype one through the API would
+    silently bypass the 3.1 reconciliation that justifies it.
+    """
+
+    if operation_type in (OperationType.BUY, OperationType.SELL):
+        return
+    raise AppError(
+        ErrorCode.BAD_REQUEST,
+        "Корректировки создаются только импортом брокерского отчёта",
+        status_code=400,
+        details={"type": operation_type.value},
+    )
+
+
+def _ensure_deletable(operation: Operation) -> None:
+    """Keep reconciliation adjustments out of manual DELETE."""
+
+    if operation.type in (OperationType.BUY, OperationType.SELL):
+        return
+    raise AppError(
+        ErrorCode.BAD_REQUEST,
+        "Корректировки нельзя удалять вручную: они восстанавливаются импортом",
+        status_code=400,
+        details={"type": operation.type.value},
+    )
+
+
 def _ensure_quantity(quantity: int) -> None:
     if quantity <= 0:
         raise AppError(
@@ -340,3 +381,8 @@ def _ensure_quantity(quantity: int) -> None:
             status_code=400,
             details={"quantity": quantity},
         )
+
+
+# Backward-compatible private alias; new callers (broker import) use the
+# public ``normalize_price`` to reuse exactly the same normalization rules.
+_normalize_price = normalize_price

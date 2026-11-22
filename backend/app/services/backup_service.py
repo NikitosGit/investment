@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -118,7 +119,7 @@ class BackupResult:
     created_at: datetime
 
 
-def create_backup() -> BackupResult:
+def create_backup(bind: Engine | Connection | None = None) -> BackupResult:
     """Copy the configured SQLite database into the backup directory.
 
     The SQLite backup API is used instead of a file copy so the WAL contents
@@ -126,9 +127,13 @@ def create_backup() -> BackupResult:
     missing, empty or unmigrated database can never be created or backed up.
     Copy failures are translated into a generic 500 response: filesystem paths
     and driver details must not leak through the API.
+
+    ``bind`` defaults to the application engine. Callers that own a session
+    should pass ``session.get_bind()`` so the copy always matches the database
+    the session actually writes to.
     """
 
-    source_path = _database_path()
+    source_path = _database_path(bind)
     try:
         return _write_backup(source_path)
     except AppError:
@@ -231,10 +236,10 @@ def export_csv_zip(session: Session) -> bytes:
     return buffer.getvalue()
 
 
-def _database_path() -> Path:
+def _database_path(bind: Engine | Connection | None = None) -> Path:
     """Return an existing, non-empty file backing the configured database."""
 
-    url = engine.url
+    url = _resolve_engine(bind).url
     database = url.database
     if (
         url.get_backend_name() != "sqlite"
@@ -256,6 +261,16 @@ def _database_path() -> Path:
             status_code=400,
         )
     return path
+
+
+def _resolve_engine(bind: Engine | Connection | None) -> Engine:
+    """Return the engine behind an explicit bind, or the application engine."""
+
+    if bind is None:
+        return engine
+    if isinstance(bind, Connection):
+        return bind.engine
+    return bind
 
 
 def _next_available_path(backup_dir: Path, created_at: datetime) -> Path:

@@ -1,5 +1,6 @@
 """Test fixtures for the backend suite."""
 
+import copy
 import json
 import os
 import shutil
@@ -71,6 +72,29 @@ def moex_client() -> Generator[MoexClient, None, None]:
     )
     yield client
     client.close()
+
+
+@pytest.fixture(scope="session")
+def _broker_report_template() -> Any:
+    """Parse the sanitized 2025 report once for the API and CLI tests.
+
+    ``openpyxl`` spends most of its time expanding 8k merged ranges on this
+    fixture, so parsing it per test would dominate the suite. The parser
+    itself is covered by ``test_broker_parser.py``; the API/CLI tests reuse a
+    fresh copy of the :class:`ParsedReport` and still upload the real XLSX
+    bytes.
+    """
+
+    from app.providers.broker import parse_tbank_report
+
+    return parse_tbank_report(FIXTURES_DIR / "broker" / "tbank_2025_sanitized.xlsx")
+
+
+@pytest.fixture
+def broker_report(_broker_report_template: Any) -> Any:
+    """Return a per-test copy so one test cannot mutate the shared report."""
+
+    return copy.deepcopy(_broker_report_template)
 
 
 @pytest.fixture

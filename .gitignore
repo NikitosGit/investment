@@ -17,7 +17,19 @@ npm-debug.log*
 *.db-wal
 *.db-shm
 
-# Tooling caches
+# Tooling caches and scratch files
 .pytest_cache/
 .ruff_cache/
 .angular/
+openapi.tmp.json
+*.tmp
+
+# Broker reports contain personal data; never commit them.
+# Any spreadsheet is treated as sensitive by default; only sanitized test
+# fixtures under backend/tests/fixtures/broker/ are allowed.
+*.xls
+*.xlsx
+~$*.xlsx
+
+# Sanitized test fixtures are intentionally tracked
+!backend/tests/fixtures/broker/*.xlsx

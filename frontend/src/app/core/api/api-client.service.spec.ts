@@ -65,6 +65,25 @@ describe('ApiClient', () => {
     request.flush({});
   });
 
+  it('posts a FormData body without setting Content-Type manually', () => {
+    const body = new FormData();
+    body.append('file', new Blob(['xlsx']), 'report.xlsx');
+    body.append('asset_map', '{"SBER":1}');
+    let response: { sha256: string } | undefined;
+
+    client.postForm<{ sha256: string }>('/imports/broker/preview', body).subscribe((value) => {
+      response = value;
+    });
+
+    const request = http.expectOne('/api/imports/broker/preview');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBe(body);
+    expect(request.request.body instanceof FormData).toBeTrue();
+    expect(request.request.headers.has('Content-Type')).toBeFalse();
+    request.flush({ sha256: 'abc' });
+    expect(response).toEqual({ sha256: 'abc' });
+  });
+
   it('downloads a blob and reads the filename from Content-Disposition', () => {
     let filename = '';
 

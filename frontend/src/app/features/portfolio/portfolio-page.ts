@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { finalize } from 'rxjs';
@@ -46,6 +46,7 @@ interface FilterOption {
   standalone: true,
   imports: [
     FormsModule,
+    RouterLink,
     ButtonModule,
     SelectButtonModule,
     MoneyPipe,

@@ -10,6 +10,7 @@ import { providePrimeNG } from 'primeng/config';
 import { of } from 'rxjs';
 
 import type { DashboardResponse, HealthResponse } from '../../core/api/models';
+import { AssetsService } from '../../core/services/assets.service';
 import { DashboardService } from '../../core/services/dashboard.service';
 import { HealthService } from '../../core/services/health.service';
 import { routes } from '../../app.routes';
@@ -54,6 +55,9 @@ describe('ShellComponent routing', () => {
     ]);
     dashboard.getDashboard.and.returnValue(of(DASHBOARD));
 
+    const assets = jasmine.createSpyObj<AssetsService>('AssetsService', ['list']);
+    assets.list.and.returnValue(of({ items: [] }));
+
     await TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
@@ -65,6 +69,7 @@ describe('ShellComponent routing', () => {
         ConfirmationService,
         { provide: HealthService, useValue: health },
         { provide: DashboardService, useValue: dashboard },
+        { provide: AssetsService, useValue: assets },
       ],
     }).compileComponents();
 
@@ -108,5 +113,19 @@ describe('ShellComponent routing', () => {
     expect(dashboard.classList).toContain('is-active');
     expect(dashboard.getAttribute('aria-current')).toBe('page');
     expect(portfolioLink().classList).not.toContain('is-active');
+  });
+
+  it('loads the import page and marks the import section active', async () => {
+    await harness.navigateByUrl('/import');
+    harness.detectChanges();
+
+    const link = harness.fixture.nativeElement.querySelector(
+      'a[data-section="import"]',
+    ) as HTMLAnchorElement | null;
+
+    expect(link).not.toBeNull();
+    expect(link?.classList).toContain('is-active');
+    expect(link?.getAttribute('aria-current')).toBe('page');
+    expect(harness.fixture.nativeElement.textContent).toContain('Файл отчёта');
   });
 });
