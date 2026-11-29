@@ -200,6 +200,15 @@ R3 — row-edit ручного прогноза дивиденда отключ�
 актива, disabled edit, round-trip 6 знаков. Прогоны: frontend **314 passed**,
 `npm run build` без предупреждений.
 
+**Fix: preserve focus in expected dividends amount input:** суммы строк вынесены
+в отдельный `amounts` signal (`Map<asset_id,string>`); ввод больше не меняет
+массив `rows`, поэтому `p-table` не пересоздаёт DOM-input и фокус сохраняется.
+`enabled` обновляется мутацией конкретной строки, `save()`/валидация читают
+`amounts`. Добавлен regression-тест: фокус на input суммы, несколько
+`input`-событий — `document.activeElement` остаётся тем же, значение
+сохраняется. Прогоны: frontend **315 passed**, `npm run build` без
+предупреждений.
+
 ## Ревью Phase 7B
 
 Ре-ревью `2b77e99`: **PASS**, Critical и Required нет. Подробности —
