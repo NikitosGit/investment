@@ -130,7 +130,14 @@ Seed не обращается к сети и создает:
 - Котировки: `GET /api/quotes/{asset_id}/history?period=`,
   `POST /api/quotes/refresh`, `POST /api/quotes/manual`.
 - Дашборд и история: `GET /api/dashboard?period=1M|3M|1Y|ALL`,
+  `GET /api/dashboard/income-by-year?mode=all|paid|expected`,
   `GET /api/snapshots?period=`.
+  Доходы по годам: `paid` берёт сохранённые суммы фактических выплат, `expected`
+  пересчитывает прогноз по текущему количеству (дивиденд — на дату реестра,
+  если она задана), `all` складывает оба режима. Год — календарный год даты
+  выплаты, возвращаются только годы с положительной суммой по возрастанию;
+  прогноз дивиденда, заменённый фактической выплатой, не дублируется.
+  Валюта ответа — валюта портфеля.
 - Настройки: `GET/PATCH /api/settings`.
 - Импорт отчётов: `POST /api/imports/broker/preview`,
   `POST /api/imports/broker/commit` (multipart; подробности ниже).
@@ -258,7 +265,7 @@ uv run ruff format --check .
 
 Тесты не используют сеть: ответы MOEX подменяются `respx` и фикстурами,
 брокерский парсер проверяется на обезличенном XLSX. Текущее состояние:
-**827 passed**. Если
+**851 passed**. Если
 `uv` не в `PATH`, используйте `python -m uv run ...` для любой команды. Все
 проверки (ruff, pytest, frontend tests/build) запускаются из корня через
 `.\verify.ps1`.
@@ -328,3 +335,4 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/app/api/schema.
 | 10. Импорт брокерских отчётов | ✅ готово |
 | 11. Phase 6: adjustments, РЕПО/СПБ, фонды | ✅ готово |
 | 12. Phase 7: ручные ожидаемые дивиденды | ✅ готово (7A backend + 7B UI) |
+| 13. Phase 8: доходы по годам (stacked bar) | ✅ готово (8A backend + 8B UI) |

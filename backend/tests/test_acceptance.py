@@ -10,6 +10,7 @@ import io
 import json
 import sqlite3
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -103,6 +104,21 @@ def test_dashboard_income_and_snapshots(client: TestClient, db_session: Session)
     assert len(body["upcoming_coupons"]) == 3
     assert all(item["quantity"] == 15 for item in body["upcoming_coupons"])
     assert all(item["amount_total"] == "525.00" for item in body["upcoming_coupons"])
+
+    by_year = client.get("/api/dashboard/income-by-year").json()
+    assert by_year["mode"] == "all"
+    assert by_year["currency"] == "RUB"
+    assert by_year["years"]
+    expected_across_years = (
+        Decimal(body["totals"]["income_paid_total"])
+        + Decimal(body["totals"]["expected_coupons"])
+        + Decimal(body["totals"]["expected_dividends"])
+    )
+    assert sum(Decimal(point["total"]) for point in by_year["years"]) == expected_across_years
+    assert all(
+        Decimal(point["total"]) == Decimal(point["dividends"]) + Decimal(point["coupons"])
+        for point in by_year["years"]
+    )
 
     paid = client.get("/api/income", params={"status": "PAID"}).json()
     assert len(paid["items"]) == 2

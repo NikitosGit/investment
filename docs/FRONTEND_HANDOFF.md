@@ -192,6 +192,7 @@ Seed офлайн-идемпотентен: повторный запуск не
 | Метод | Путь | Назначение | Успех |
 |---|---|---|---|
 | `GET` | `/api/dashboard?period=1M\|3M\|1Y\|ALL` | Итоги, позиции, график, ближайшие купоны | 200 |
+| `GET` | `/api/dashboard/income-by-year?mode=all\|paid\|expected` | Дивиденды и купоны по годам для stacked bar | 200 |
 | `GET` | `/api/snapshots?period=1M\|3M\|1Y\|ALL` | Сохранённые дневные snapshots (диагностика) | 200 |
 
 ### Котировки
@@ -930,6 +931,47 @@ curl "http://127.0.0.1:8000/api/dashboard?period=1Y"
 - `upcoming_coupons` — только `EXPECTED` с `pay_date >= today` и текущим количеством > 0.
 - `totals.assets_count` — все активы, включая закрытые позиции; `positions_count` — только открытые.
 - `totals` — всевременные выплаты, а `series` — только выбранный период.
+
+### 5.7a. Доходы по годам
+
+```bash
+curl "http://127.0.0.1:8000/api/dashboard/income-by-year?mode=all"
+```
+
+```json
+{
+  "mode": "all",
+  "currency": "RUB",
+  "years": [
+    {
+      "year": 2025,
+      "dividends": "1250.00",
+      "coupons": "840.00",
+      "total": "2090.00"
+    },
+    {
+      "year": 2026,
+      "dividends": "300.00",
+      "coupons": "0.00",
+      "total": "300.00"
+    }
+  ]
+}
+```
+
+- `mode`: `all` (по умолчанию), `paid`, `expected`. Невалидное значение —
+  `422 VALIDATION_ERROR`.
+- Год — календарный год `pay_date` (не `record_date`).
+- `paid`: `amount_total` фактических `PAID`-доходов.
+- `expected`: купон — от текущего количества; дивиденд — от количества на
+  `record_date` (если задана), иначе от текущего.
+- `all`: `paid + expected`; прогноз дивиденда, заменённый фактической выплатой
+  за пересекающийся год, подавляется (без двойного счёта).
+- `years` — по возрастанию, только годы с положительной суммой; пустой
+  портфель/нет доходов → `years: []`.
+- `dividends`, `coupons`, `total` — строки в рублях с 2 знаками;
+  `currency` — валюта портфеля (сейчас `RUB`).
+- Эндпоинт аддитивный: `GET /api/dashboard` и его `totals` не менялись.
 
 ### 5.8. Snapshots
 

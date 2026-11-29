@@ -12,7 +12,13 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.enums import AssetType, IncomeKind, IncomeStatus, PriceType
+from app.core.enums import (
+    AssetType,
+    IncomeByYearMode,
+    IncomeKind,
+    IncomeStatus,
+    PriceType,
+)
 from app.core.errors import AppError, ErrorCode
 from app.core.periods import DASHBOARD_PERIOD_DAYS, DEFAULT_DASHBOARD_PERIOD
 from app.core.time import today_local
@@ -67,6 +73,30 @@ class DashboardData:
     series: list[SeriesPoint]
     positions: list[PositionView]
     upcoming_coupons: list[IncomeView]
+
+
+@dataclass(frozen=True, slots=True)
+class IncomeYearPoint:
+    """Dividends and coupons paid or expected in one calendar year."""
+
+    year: int
+    dividends_kopecks: int
+    coupons_kopecks: int
+
+    @property
+    def total_kopecks(self) -> int:
+        """Return the sum of both income kinds."""
+
+        return self.dividends_kopecks + self.coupons_kopecks
+
+
+@dataclass(frozen=True, slots=True)
+class IncomeByYearData:
+    """Income grouped by pay year for the stacked bar chart."""
+
+    mode: IncomeByYearMode
+    currency: str
+    years: list[IncomeYearPoint]
 
 
 def period_start(period: str, *, today: date | None = None) -> date | None:
@@ -133,6 +163,90 @@ def get_dashboard(session: Session, period: str = DEFAULT_DASHBOARD_PERIOD) -> D
             session, portfolio.id if portfolio is not None else None, today
         ),
     )
+
+
+def income_by_year(
+    session: Session,
+    mode: IncomeByYearMode | str = IncomeByYearMode.ALL,
+) -> IncomeByYearData:
+    """Group paid and/or expected income by the year of its pay date.
+
+    ``PAID`` rows contribute their stored ``amount_total_kopecks``. ``EXPECTED``
+    coupons are valued at the current replayed quantity; an expected dividend
+    uses the quantity on its registry date when known and the current quantity
+    otherwise. An expected dividend whose asset already has a paid dividend in
+    an overlapping year (pay or registry date) is skipped, so ``ALL`` never
+    counts the same forecast twice.
+
+    Only years with a positive dividend or coupon amount are returned, oldest
+    first. An empty portfolio therefore yields an empty list rather than a row
+    of zeros. The portfolio currency is returned as-is; amounts stay in RUB
+    kopecks because the application currently supports a single currency.
+    """
+
+    try:
+        resolved_mode = IncomeByYearMode(mode)
+    except ValueError as error:
+        raise AppError(
+            ErrorCode.BAD_REQUEST,
+            f"Режим {mode} не поддерживается",
+            status_code=400,
+            details={
+                "mode": str(mode),
+                "supported": [item.value for item in IncomeByYearMode],
+            },
+        ) from error
+
+    portfolio = portfolio_service.get_portfolio(session)
+    portfolio_id = portfolio.id if portfolio is not None else 1
+    currency = portfolio.base_currency if portfolio is not None else "RUB"
+    include_paid = resolved_mode in (IncomeByYearMode.ALL, IncomeByYearMode.PAID)
+    include_expected = resolved_mode in (IncomeByYearMode.ALL, IncomeByYearMode.EXPECTED)
+
+    buckets: dict[int, list[int]] = {}
+    if include_paid:
+        paid_rows = session.scalars(
+            select(Income).where(
+                Income.portfolio_id == portfolio_id,
+                Income.status == IncomeStatus.PAID,
+            )
+        )
+        for row in paid_rows:
+            _add_year_amount(
+                buckets,
+                row.pay_date.year,
+                row.kind,
+                row.amount_total_kopecks or 0,
+            )
+
+    if include_expected:
+        for row, _quantity, amount_kopecks in income_service.iter_expected_amounts(
+            session, portfolio_id
+        ):
+            _add_year_amount(buckets, row.pay_date.year, row.kind, amount_kopecks)
+
+    years = [
+        IncomeYearPoint(
+            year=year,
+            dividends_kopecks=amounts[0],
+            coupons_kopecks=amounts[1],
+        )
+        for year, amounts in sorted(buckets.items())
+        if amounts[0] > 0 or amounts[1] > 0
+    ]
+    return IncomeByYearData(mode=resolved_mode, currency=currency, years=years)
+
+
+def _add_year_amount(
+    buckets: dict[int, list[int]],
+    year: int,
+    kind: IncomeKind,
+    amount_kopecks: int,
+) -> None:
+    """Accumulate an amount into the dividend or coupon slot of a year."""
+
+    amounts = buckets.setdefault(year, [0, 0])
+    amounts[0 if kind is IncomeKind.DIVIDEND else 1] += amount_kopecks
 
 
 def compute_series(session: Session, period: str) -> list[SeriesPoint]:

@@ -402,6 +402,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/income-by-year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Доходы по годам
+         * @description Return dividends and coupons grouped by the year of their pay date.
+         *
+         *     ``mode=paid`` uses stored actual payments, ``mode=expected`` recomputes the
+         *     forecast from the owned quantity, and ``mode=all`` (the default) combines
+         *     both without counting a replaced dividend forecast twice. Only years with a
+         *     positive amount are returned; they are ordered oldest first.
+         */
+        get: operations["get_income_by_year_api_dashboard_income_by_year_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/snapshots": {
         parameters: {
             query?: never;
@@ -1185,6 +1210,37 @@ export interface components {
             moex: "ok" | "error" | "unknown";
             /** Last Quote Refresh At */
             last_quote_refresh_at?: string | null;
+        };
+        /**
+         * IncomeByYearMode
+         * @description Income scope of the dashboard by-year chart.
+         * @enum {string}
+         */
+        IncomeByYearMode: "all" | "paid" | "expected";
+        /**
+         * IncomeByYearPointOut
+         * @description One year of the stacked income chart.
+         */
+        IncomeByYearPointOut: {
+            /** Year */
+            year: number;
+            /** Dividends */
+            dividends: string;
+            /** Coupons */
+            coupons: string;
+            /** Total */
+            total: string;
+        };
+        /**
+         * IncomeByYearResponse
+         * @description Income grouped by pay year for the requested mode.
+         */
+        IncomeByYearResponse: {
+            mode: components["schemas"]["IncomeByYearMode"];
+            /** Currency */
+            currency: string;
+            /** Years */
+            years: components["schemas"]["IncomeByYearPointOut"][];
         };
         /**
          * IncomeCreateIn
@@ -2373,6 +2429,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_income_by_year_api_dashboard_income_by_year_get: {
+        parameters: {
+            query?: {
+                mode?: components["schemas"]["IncomeByYearMode"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeByYearResponse"];
                 };
             };
             /** @description Validation Error */

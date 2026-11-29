@@ -5,7 +5,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.api.deps import DbSession
-from app.schemas.dashboard import DashboardPeriod, DashboardResponse
+from app.core.enums import IncomeByYearMode
+from app.schemas.dashboard import (
+    DashboardPeriod,
+    DashboardResponse,
+    IncomeByYearResponse,
+)
 from app.services import dashboard_service, settings_service
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -25,3 +30,23 @@ def get_dashboard(
 
     resolved_period = period or settings_service.get_dashboard_period(session)
     return DashboardResponse.from_data(dashboard_service.get_dashboard(session, resolved_period))
+
+
+@router.get(
+    "/income-by-year",
+    response_model=IncomeByYearResponse,
+    summary="Доходы по годам",
+)
+def get_income_by_year(
+    session: DbSession,
+    mode: Annotated[IncomeByYearMode, Query()] = IncomeByYearMode.ALL,
+) -> IncomeByYearResponse:
+    """Return dividends and coupons grouped by the year of their pay date.
+
+    ``mode=paid`` uses stored actual payments, ``mode=expected`` recomputes the
+    forecast from the owned quantity, and ``mode=all`` (the default) combines
+    both without counting a replaced dividend forecast twice. Only years with a
+    positive amount are returned; they are ordered oldest first.
+    """
+
+    return IncomeByYearResponse.from_data(dashboard_service.income_by_year(session, mode))

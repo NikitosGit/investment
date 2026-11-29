@@ -1,0 +1,93 @@
+:host {
+  display: block;
+}
+
+.income-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-3);
+}
+
+.income-chart__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--app-space-3);
+}
+
+.income-chart__head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.income-chart__hint {
+  margin: var(--app-space-1) 0 0;
+  color: var(--app-text-muted);
+  font-size: 0.875rem;
+}
+
+.income-chart__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+.income-chart__plot {
+  position: relative;
+}
+
+.income-chart__canvas {
+  width: 100%;
+  height: 320px;
+  min-height: 240px;
+}
+
+.income-chart__canvas ::ng-deep .p-chart {
+  height: 100%;
+}
+
+.income-chart__canvas ::ng-deep canvas {
+  max-width: 100%;
+}
+
+.income-chart__loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--app-space-3);
+  min-height: 240px;
+  color: var(--app-text-muted);
+}
+
+.income-chart__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: var(--app-radius-sm);
+}
+
+.income-chart__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--app-space-2);
+}
+
+.income-chart__error p-message {
+  flex: 1 1 280px;
+}
+
+@media (max-width: 720px) {
+  .income-chart__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .income-chart__canvas {
+    height: 260px;
+  }
+}

@@ -98,6 +98,8 @@ RUB.
 - Карточки: стоимость портфеля, вложенные средства, выплаченный доход,
   ожидаемые купоны и ожидаемые дивиденды.
 - График стоимости за `1M`, `3M`, `1Y`, `ALL`.
+- Stacked bar «Дивиденды и купоны по годам» с режимами «Все/Выплаченные/
+  Ожидаемые»; год — по дате выплаты.
 - Таблица открытых позиций и ближайшие купоны.
 - Ежедневные snapshots для истории и диагностики.
 
@@ -353,7 +355,7 @@ POST /api/income/expected-dividends
 | Позиции | `GET /api/positions` |
 | Доходы | `GET/POST /api/income`, `PATCH/DELETE /api/income/{id}`, `POST /api/income/{id}/mark-paid`, `POST /api/income/dividends/sync`, `POST /api/income/expected-dividends` |
 | Котировки | `GET /api/quotes/{id}/history`, `POST /api/quotes/refresh`, `POST /api/quotes/manual` |
-| Дашборд | `GET /api/dashboard`, `GET /api/snapshots` |
+| Дашборд | `GET /api/dashboard`, `GET /api/dashboard/income-by-year?mode=all\|paid\|expected`, `GET /api/snapshots` |
 | Настройки | `GET/PATCH /api/settings` |
 | Импорт отчётов | `POST /api/imports/broker/preview`, `POST /api/imports/broker/commit` |
 | Backup/export | `POST /api/backup`, `GET /api/export?format=json\|csv` |
@@ -386,7 +388,7 @@ npm run build
 
 Тесты backend не ходят в реальную сеть: MOEX и TradeAlmanac-клиенты замоканы,
 парсинг проверяется на обезличенных фикстурах. Frontend-тесты используют
-`HttpTestingController`. Текущее состояние: **827 backend**, **314 frontend**;
+`HttpTestingController`. Текущее состояние: **851 backend**, **327 frontend**;
 `ruff` и `npm run build` чистые.
 
 Все проверки одной командой из корня репозитория:
@@ -411,6 +413,9 @@ npm run build
 | [`BROKER_IMPORT_PROGRESS.md`](BROKER_IMPORT_PROGRESS.md) | Прогресс импорта, review-отчёты и известные долги |
 | [`EXPECTED_DIVIDENDS.md`](EXPECTED_DIVIDENDS.md) | Ручные ожидаемые дивиденды: UI, API, расчёт и ограничения |
 | [`EXPECTED_DIVIDENDS_PROGRESS.md`](EXPECTED_DIVIDENDS_PROGRESS.md) | Ожидаемые дивиденды Phase 7A/7B: контракт, review, проверки |
+| [`INCOME_BY_YEAR_CHART.md`](INCOME_BY_YEAR_CHART.md) | График дивидендов и купонов по годам: режимы, расчёт, API |
+| [`INCOME_BY_YEAR_8A.md`](reviews/INCOME_BY_YEAR_8A.md) | Review Phase 8A: доходы по годам, правила года и двойного счёта |
+| [`INCOME_BY_YEAR_8B.md`](reviews/INCOME_BY_YEAR_8B.md) | Review Phase 8B: frontend-график доходов по годам, режимы и a11y |
 | [`BROKER_IMPORT_FINAL.md`](reviews/BROKER_IMPORT_FINAL.md) | Финальный review фичи и закрытие Required |
 | [`BROKER_IMPORT_PHASE6*.md`](reviews/BROKER_IMPORT_PHASE6A.md) | Review Phase 6a/6b/UI/6c: adjustments, РЕПО/СПБ, фонды, реальный импорт |
 | [`BACKEND_PLAN.md`](BACKEND_PLAN.md) | Детальный backend-план, модели, API, расчёты |

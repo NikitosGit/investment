@@ -347,3 +347,112 @@
 - Лимит провайдера: 60 запросов/мин и 1000/сутки на ключ.
 - `payment_date` у TradeAlmanac часто отсутствует; тогда `pay_date`
   приравнивается к дате закрытия реестра.
+
+## Дополнение. Доходы по годам — Phase 8A (2026-11-29)
+
+**Реализовано**
+
+- `GET /api/dashboard/income-by-year?mode=all|paid|expected` группирует
+  дивиденды и купоны по календарному году `pay_date` (по возрастанию, только
+  годы с положительной суммой); деньги — строки с 2 знаками, валюта —
+  `portfolio.base_currency` (fallback `RUB`).
+- `paid` суммирует сохранённые `amount_total_kopecks`; `expected` пересчитывает
+  купон по текущему количеству, дивиденд — по количеству на `record_date`;
+  `all` объединяет оба режима и подавляет прогноз, если у актива уже есть
+  `PAID`-дивиденд за пересекающийся год (`dividend_years`), поэтому одна
+  выплата не считается дважды.
+- Пустой портфель не создаётся и даёт `years: []`; невалидный `mode` на уровне
+  API — `422`, в сервисе — `400 BAD_REQUEST`.
+- OpenAPI-контракт: `IncomeByYearResponse`/`IncomeByYearPointOut`,
+  `IncomeByYearMode`, money-string проверки.
+
+**Проверка**
+
+- `pytest -q` — **851 passed**; targeted income/dashboard/openapi/acceptance — 66 passed.
+- `ruff check .` / `ruff format --check .` — чисто, 171 файл.
+- Существующий `GET /api/dashboard` не изменён; миграций нет.
+
+**Ревью**
+
+- Вердикт: **PASS** (после `23310d7`), Critical и Required нет. Первичный
+  проход был `PASS WITH REQUIRED FIXES`: (R1) вынести общую логику подавления
+  прогноза/кэша количеств из `income_service._expected_sum` и `income_by_year`;
+  (R2) добавить тест на кросс-годовую отмену прогноза (PAID января + реестр
+  декабря) и HTTP-тест непустого `mode=expected`. Оба закрыты и проверены
+  повторно: 851 backend, `ruff` и `alembic check` чистые.
+- Отчёт: [`reviews/INCOME_BY_YEAR_8A.md`](reviews/INCOME_BY_YEAR_8A.md).
+
+**Исправления по review (2026-11-29)**
+
+- **R1 закрыт.** В `income_service.iter_expected_amounts(session, portfolio_id, kind=)`
+  вынесен общий генератор `(income, quantity, amount_kopecks)`: он применяет
+  `record_date`/текущее количество, кэширует количества по
+  `(asset_id, record_date)` и подавляет прогноз при пересечении
+  `dividend_years` с PAID-дивидендом. `_expected_sum`/`totals` и
+  `dashboard_service.income_by_year` теперь используют его; поведение не
+  изменилось.
+- **R2 закрыт.** Добавлены service- и HTTP-тесты кросс-годовой отмены
+  (PAID `2026-01-10` + `record_date=2025-12-15`, прогнозы 2025 с ключом и без):
+  `all` содержит только 2026, `expected` пуст, double-count нет. HTTP-тест
+  `mode=expected` теперь проверяет и непустой ответ, и подавление.
+- Дополнительно тест подтверждает сохранение кэша количеств в генераторе.
+- Проверки после фиксов: targeted — 66 passed, полный `pytest` — 851 passed,
+  `ruff` чистый, `alembic check` — миграций нет.
+
+## Дополнение. Frontend 8B: график доходов по годам (2026-11-29)
+
+- `schema.ts` перегенерирован из OpenAPI: `IncomeByYearMode`,
+  `IncomeByYearPointOut`, `IncomeByYearResponse`, путь
+  `/api/dashboard/income-by-year`.
+- `DashboardService.getIncomeByYear(mode)` + алиасы в `models.ts`.
+- Новый `shared/ui/income-by-year-chart`: stacked bar Chart.js (дивиденды +
+  купоны, stacked x/y, легенда, рублёвый tooltip), переключатель
+  «Все / Выплаченные / Ожидаемые» (`all` по умолчанию), loading/empty/error,
+  сохранение предыдущего графика при ошибке смены режима.
+- A11y: `aria-label`/`aria-describedby` у контейнера и визуально скрытая
+  таблица «год / дивиденды / купоны / итого» в DOM.
+- Dashboard: секция «Дивиденды и купоны по годам» после графика стоимости;
+  загрузка/ошибка диаграммы не блокируют карточки, позиции и купоны.
+- Money остаются строками API; в Chart.js преобразуются в number только для
+  отрисовки, бизнес-расчётов на клиенте нет.
+- Тесты: service endpoint/mode, chart mapping/stacked options/mode switch/
+  empty/error/a11y table, dashboard section/default mode/независимая ошибка.
+- Прогоны: frontend **327 passed**, `npm run build` без предупреждений.
+
+**Ревью 8B**
+
+- Вердикт: **PASS** (после `1eda14e`), Critical и Required нет. Первичный
+  проход был `PASS WITH REQUIRED FIXES`: (R1) после неудачной смены режима
+  подписи/caption/aria должны описывать фактический `data.mode`, а не
+  запрошенный; (R2) ошибка обновления при пустом предыдущем ответе должна
+  показывать баннер и retry. Оба закрыты: `requestedMode`/`displayedMode`
+  разделены, error-баннер рендерится до `isEmpty`, добавлены тесты.
+  Дополнительно закрыты O1/O3/O5/O7: live-region вне `role="img"`, общие
+  money-хелперы в `core/formatting/chart-format.ts`, уникальный `tableId`,
+  footer «Итого»; валюта берётся из ответа. Mapping, stacked-опции, деньги,
+  a11y-таблица и независимость дашборда подтверждены; **327 frontend** и
+  build проверены ревьюером.
+- Отчёт: [`reviews/INCOME_BY_YEAR_8B.md`](reviews/INCOME_BY_YEAR_8B.md).
+
+**Исправления review 8B (`Phase 8B: address review findings`)**
+
+- **R1 закрыт.** `requestedMode` хранит выбранный режим для запроса/переключателя,
+  `displayedMode` берётся из `data()?.mode`; подпись, caption, aria-label и
+  скрытая таблица описывают фактически показанный график. При ошибке смены
+  режима старый график остаётся с прежней подписью, retry использует requested
+  mode. Тест: `all` → ошибка `expected` → caption/aria «Все», данные `all`.
+- **R2 закрыт.** Error-баннер с retry вынесен до `isEmpty()`; пустой предыдущий
+  ответ + ошибка обновления показывает и empty-state, и ошибку с «Повторить».
+- Optional: overlay `role="status"` вынесен из `role="img"`; `currency` из
+  ответа используется в tooltip/оси/aria/caption; format-хелперы вынесены в
+  `core/formatting/chart-format.ts`; `tableId` уникален на инстанс; tooltip
+  показывает «Итого»; тесты нулевого компонента, tooltip/y-tick, гонки
+  запросов и повторного retry.
+- Прогоны: frontend **327 passed**, `npm run build` без предупреждений.
+
+**Итог Phase 8:** 8A (backend, `606902c` → `23310d7`) и 8B (UI, `b692432` →
+`1eda14e`) — **PASS**, Critical/Required нет. Endpoint
+`GET /api/dashboard/income-by-year` и stacked bar «Дивиденды и купоны по годам»
+готовы к merge; backend **851 passed**, frontend **327 passed**, `ruff`, build и
+`alembic check` чистые. Остались только Optional/Nit из review (O1–O6 8A,
+O2/O4/O6 8B и ниты).

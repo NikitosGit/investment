@@ -3,6 +3,10 @@ import type { ChartData, ChartOptions, TooltipItem } from 'chart.js';
 import { ChartModule } from 'primeng/chart';
 
 import type { DashboardSeriesPointOut } from '../../../core/api/models';
+import {
+  formatChartMoney,
+  formatCompactMoney,
+} from '../../../core/formatting/chart-format';
 
 const MARKET_COLOR = '#0f766e';
 const INVESTED_COLOR = '#64748b';
@@ -10,32 +14,10 @@ const GRID_COLOR = '#e2e8f0';
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const RUB = new Intl.NumberFormat('ru-RU', {
-  style: 'currency',
-  currency: 'RUB',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-const COMPACT = new Intl.NumberFormat('ru-RU', {
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
-
 /** `YYYY-MM-DD` -> `dd.MM.yy` without timezone math. */
 export function formatChartDate(value: string): string {
   const match = DATE_ONLY.exec(value.trim());
   return match ? `${match[3]}.${match[2]}.${match[1].slice(2)}` : value;
-}
-
-/** Tooltip/y-axis money formatting. Display only. */
-export function formatChartMoney(value: number): string {
-  return RUB.format(value);
-}
-
-/** Compact ruble label for the value axis. */
-export function formatCompactRub(value: number): string {
-  return `${COMPACT.format(value)} ₽`;
 }
 
 /**
@@ -114,7 +96,7 @@ export function buildValueChartOptions(): ChartOptions<'line'> {
         beginAtZero: false,
         grid: { color: GRID_COLOR },
         ticks: {
-          callback: (value) => formatCompactRub(Number(value)),
+          callback: (value) => formatCompactMoney(Number(value)),
         },
       },
     },

@@ -1,12 +1,13 @@
 """Dashboard service tests: totals, upcoming coupons and aggregate rules."""
 
+from datetime import date
 from typing import get_args
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.enums import AssetType, OperationType
+from app.core.enums import AssetType, IncomeByYearMode, IncomeKind, IncomeStatus, OperationType
 from app.core.errors import AppError, ErrorCode
 from app.core.periods import (
     DASHBOARD_PERIOD_DAYS,
@@ -180,3 +181,288 @@ def test_dashboard_period_mapping_matches_the_api_literal() -> None:
     assert tuple(DASHBOARD_PERIOD_DAYS) == DASHBOARD_PERIODS
     assert DEFAULT_DASHBOARD_PERIOD in DASHBOARD_PERIODS
     assert dashboard_service.DASHBOARD_PERIOD_DAYS is DASHBOARD_PERIOD_DAYS
+
+
+def test_income_by_year_paid_rows_use_pay_date_and_sum_per_year(db_session: Session) -> None:
+    stock = make_asset(db_session, secid="SBER")
+    bond = make_asset(db_session, secid="SU26238RMFS4", asset_type=AssetType.BOND)
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.PAID,
+        pay_date=date(2024, 12, 20),
+        record_date=date(2024, 11, 1),
+        amount_total_kopecks=10_000,
+    )
+    add_income(
+        db_session,
+        bond,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.PAID,
+        pay_date=date(2025, 1, 10),
+        amount_total_kopecks=20_000,
+    )
+    # The registry date belongs to 2024, but the paid chart uses the pay date.
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.PAID,
+        pay_date=date(2025, 7, 1),
+        record_date=date(2024, 12, 15),
+        amount_total_kopecks=30_000,
+    )
+    add_income(
+        db_session,
+        bond,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.PAID,
+        pay_date=date(2025, 8, 1),
+        amount_total_kopecks=40_000,
+    )
+
+    data = dashboard_service.income_by_year(db_session, IncomeByYearMode.PAID)
+
+    assert data.mode is IncomeByYearMode.PAID
+    assert data.currency == "RUB"
+    assert [
+        (point.year, point.dividends_kopecks, point.coupons_kopecks, point.total_kopecks)
+        for point in data.years
+    ] == [
+        (2024, 10_000, 0, 10_000),
+        (2025, 30_000, 60_000, 90_000),
+    ]
+
+
+def test_income_by_year_expected_uses_record_date_and_current_quantity(
+    db_session: Session,
+) -> None:
+    bond = make_asset(db_session, secid="SU26238RMFS4", asset_type=AssetType.BOND)
+    add_operation(
+        db_session, bond, trade_date=date(2025, 1, 10), quantity=10, price_micro=100_000_000
+    )
+    add_income(
+        db_session,
+        bond,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2026, 12, 1),
+        per_unit_micro=35_000_000,
+    )
+
+    stock = make_asset(db_session, secid="SBER")
+    add_operation(
+        db_session, stock, trade_date=date(2025, 1, 10), quantity=10, price_micro=100_000_000
+    )
+    add_operation(
+        db_session,
+        stock,
+        trade_date=date(2025, 9, 1),
+        quantity=10,
+        price_micro=100_000_000,
+        type=OperationType.SELL,
+    )
+    # Sold after the registry date: the forecast still uses the registry quantity.
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2025, 8, 1),
+        record_date=date(2025, 6, 1),
+        per_unit_micro=10_000_000,
+    )
+
+    fallback = make_asset(db_session, secid="GAZP")
+    add_operation(
+        db_session, fallback, trade_date=date(2025, 1, 10), quantity=5, price_micro=100_000_000
+    )
+    # No registry date: the current quantity (5) is used.
+    add_income(
+        db_session,
+        fallback,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2026, 7, 1),
+        per_unit_micro=2_000_000,
+    )
+
+    data = dashboard_service.income_by_year(db_session, IncomeByYearMode.EXPECTED)
+
+    assert [
+        (point.year, point.dividends_kopecks, point.coupons_kopecks, point.total_kopecks)
+        for point in data.years
+    ] == [
+        (2025, 10_000, 0, 10_000),
+        (2026, 1_000, 35_000, 36_000),
+    ]
+
+
+def test_income_by_year_all_combines_paid_and_expected_without_double_count(
+    db_session: Session,
+) -> None:
+    stock = make_asset(db_session, secid="SBER")
+    bond = make_asset(db_session, secid="SU26238RMFS4", asset_type=AssetType.BOND)
+    add_operation(
+        db_session, stock, trade_date=date(2025, 1, 10), quantity=10, price_micro=100_000_000
+    )
+    add_operation(
+        db_session, bond, trade_date=date(2025, 1, 10), quantity=10, price_micro=100_000_000
+    )
+
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.PAID,
+        pay_date=date(2025, 7, 1),
+        amount_total_kopecks=20_000,
+    )
+    add_income(
+        db_session,
+        bond,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.PAID,
+        pay_date=date(2025, 5, 1),
+        amount_total_kopecks=50_000,
+    )
+    # Replaced by the paid dividend above: must not be counted in 2025.
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2025, 7, 1),
+        record_date=date(2025, 6, 1),
+        per_unit_micro=10_000_000,
+        external_id=f"manual:expected-dividend:{stock.id}:2025",
+    )
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2026, 7, 1),
+        record_date=date(2026, 1, 1),
+        per_unit_micro=20_000_000,
+        external_id=f"manual:expected-dividend:{stock.id}:2026",
+    )
+    add_income(
+        db_session,
+        bond,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2026, 2, 1),
+        per_unit_micro=35_000_000,
+    )
+
+    combined = dashboard_service.income_by_year(db_session, IncomeByYearMode.ALL)
+    paid = dashboard_service.income_by_year(db_session, IncomeByYearMode.PAID)
+    expected = dashboard_service.income_by_year(db_session, IncomeByYearMode.EXPECTED)
+
+    assert [
+        (point.year, point.dividends_kopecks, point.coupons_kopecks, point.total_kopecks)
+        for point in combined.years
+    ] == [
+        (2025, 20_000, 50_000, 70_000),
+        (2026, 20_000, 35_000, 55_000),
+    ]
+    assert [point.year for point in paid.years] == [2025]
+    # The 2025 forecast is suppressed because the same asset/year is already paid.
+    assert [point.year for point in expected.years] == [2026]
+
+
+def test_income_by_year_cross_year_paid_suppresses_previous_year_forecasts(
+    db_session: Session,
+) -> None:
+    stock = make_asset(db_session, secid="SBER")
+    add_operation(
+        db_session, stock, trade_date=date(2025, 1, 10), quantity=10, price_micro=100_000_000
+    )
+    # Paid in January 2026, but the registry close is in December 2025.
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.PAID,
+        pay_date=date(2026, 1, 10),
+        record_date=date(2025, 12, 15),
+        amount_total_kopecks=20_000,
+    )
+    # Both forecast variants for 2025 must be suppressed: without an explicit
+    # manual key and with the key year encoded in external_id.
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2025, 12, 20),
+        record_date=date(2025, 12, 1),
+        per_unit_micro=10_000_000,
+    )
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2025, 12, 25),
+        record_date=date(2025, 12, 2),
+        per_unit_micro=10_000_000,
+        external_id=f"manual:expected-dividend:{stock.id}:2025",
+    )
+
+    combined = dashboard_service.income_by_year(db_session, IncomeByYearMode.ALL)
+    expected = dashboard_service.income_by_year(db_session, IncomeByYearMode.EXPECTED)
+
+    assert [
+        (point.year, point.dividends_kopecks, point.coupons_kopecks, point.total_kopecks)
+        for point in combined.years
+    ] == [(2026, 20_000, 0, 20_000)]
+    assert expected.years == []
+
+
+def test_income_by_year_omits_years_with_zero_sums(db_session: Session) -> None:
+    asset = make_asset(db_session, secid="SBER")
+    add_income(
+        db_session,
+        asset,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.PAID,
+        pay_date=date(2024, 1, 10),
+        amount_total_kopecks=0,
+    )
+    add_income(
+        db_session,
+        asset,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2025, 1, 10),
+        per_unit_micro=None,
+    )
+
+    data = dashboard_service.income_by_year(db_session)
+
+    assert data.years == []
+
+
+def test_income_by_year_empty_database(db_session: Session) -> None:
+    data = dashboard_service.income_by_year(db_session)
+
+    assert data.mode is IncomeByYearMode.ALL
+    assert data.currency == "RUB"
+    assert data.years == []
+    assert db_session.scalar(select(func.count()).select_from(Portfolio)) == 0
+
+
+def test_income_by_year_invalid_mode_is_a_bad_request(db_session: Session) -> None:
+    with pytest.raises(AppError) as exc_info:
+        dashboard_service.income_by_year(db_session, "weekly")
+
+    error = exc_info.value
+    assert error.code == ErrorCode.BAD_REQUEST
+    assert error.status_code == 400
+    assert error.details == {
+        "mode": "weekly",
+        "supported": ["all", "paid", "expected"],
+    }

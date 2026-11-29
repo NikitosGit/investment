@@ -53,8 +53,12 @@ describe('ShellComponent routing', () => {
 
     const dashboard = jasmine.createSpyObj<DashboardService>('DashboardService', [
       'getDashboard',
+      'getIncomeByYear',
     ]);
     dashboard.getDashboard.and.returnValue(of(DASHBOARD));
+    dashboard.getIncomeByYear.and.returnValue(
+      of({ mode: 'all', currency: 'RUB', years: [] }),
+    );
 
     const assets = jasmine.createSpyObj<AssetsService>('AssetsService', ['list']);
     assets.list.and.returnValue(of({ items: [] }));

@@ -67,6 +67,33 @@ describe('DashboardService', () => {
     request.flush({ ...DASHBOARD, period: '3M' });
   });
 
+  it('loads the default all mode for income by year', () => {
+    let mode = '';
+    service.getIncomeByYear().subscribe();
+
+    const request = http.expectOne(
+      (candidate) =>
+        candidate.url === '/api/dashboard/income-by-year' &&
+        candidate.params.get('mode') === 'all',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush({
+      mode: 'all',
+      currency: 'RUB',
+      years: [{ year: 2026, dividends: '100.00', coupons: '50.00', total: '150.00' }],
+    });
+
+    service.getIncomeByYear('expected').subscribe((response) => (mode = response.mode));
+    const expected = http.expectOne(
+      (candidate) =>
+        candidate.url === '/api/dashboard/income-by-year' &&
+        candidate.params.get('mode') === 'expected',
+    );
+    expect(expected.request.method).toBe('GET');
+    expected.flush({ mode: 'expected', currency: 'RUB', years: [] });
+    expect(mode).toBe('expected');
+  });
+
   it('preserves string money values and the partial flag', () => {
     let result: DashboardResponse | undefined;
     service.getDashboard().subscribe((response) => (result = response));

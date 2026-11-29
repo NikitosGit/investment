@@ -147,6 +147,7 @@ def add_income(
     quantity: int | None = None,
     amount_total_kopecks: int | None = None,
     external_id: str | None = None,
+    record_date: date | None = None,
 ) -> Income:
     """Store an expected or paid income row."""
 
@@ -160,6 +161,7 @@ def add_income(
         quantity=quantity,
         amount_total_kopecks=amount_total_kopecks,
         currency="RUB",
+        record_date=record_date,
         pay_date=pay_date,
         source=DataSource.MANUAL,
         external_id=external_id,

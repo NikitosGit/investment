@@ -1,10 +1,11 @@
 """Dashboard API tests: contract, periods and validation (plan §8.7)."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.core.enums import AssetType, IncomeKind, IncomeStatus
 from app.core.time import today_local
 from app.services import settings_service
 
@@ -71,6 +72,8 @@ INCOME_FIELDS = {
     "note",
     "is_overdue",
 }
+INCOME_BY_YEAR_FIELDS = {"mode", "currency", "years"}
+INCOME_BY_YEAR_POINT_FIELDS = {"year", "dividends", "coupons", "total"}
 
 
 def _build_portfolio(session: Session) -> None:
@@ -258,3 +261,136 @@ def test_openapi_documents_the_dashboard_endpoint(client: TestClient) -> None:
     variants = period["schema"].get("anyOf", [period["schema"]])
     enum_values = next(variant["enum"] for variant in variants if "enum" in variant)
     assert set(enum_values) == {"1M", "3M", "1Y", "ALL"}
+
+
+def _build_income_history(session: Session) -> None:
+    stock = make_asset(session, secid="SBER")
+    bond = make_asset(session, secid="SU26238RMFS4", asset_type=AssetType.BOND)
+    rows = (
+        (stock, IncomeKind.DIVIDEND, date(2024, 6, 1), 10_000),
+        (bond, IncomeKind.COUPON, date(2024, 7, 1), 20_000),
+        (stock, IncomeKind.DIVIDEND, date(2025, 6, 1), 30_000),
+        (bond, IncomeKind.COUPON, date(2025, 7, 1), 40_000),
+    )
+    for asset, kind, pay_date, amount_kopecks in rows:
+        add_income(
+            session,
+            asset,
+            kind=kind,
+            status=IncomeStatus.PAID,
+            pay_date=pay_date,
+            amount_total_kopecks=amount_kopecks,
+        )
+
+
+def test_income_by_year_contract_sorting_and_money_strings(
+    client: TestClient, db_session: Session
+) -> None:
+    _build_income_history(db_session)
+
+    response = client.get("/api/dashboard/income-by-year")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == INCOME_BY_YEAR_FIELDS
+    assert body["mode"] == "all"
+    assert body["currency"] == "RUB"
+    assert [point["year"] for point in body["years"]] == [2024, 2025]
+    assert all(set(point) == INCOME_BY_YEAR_POINT_FIELDS for point in body["years"])
+    assert body["years"] == [
+        {"year": 2024, "dividends": "100.00", "coupons": "200.00", "total": "300.00"},
+        {"year": 2025, "dividends": "300.00", "coupons": "400.00", "total": "700.00"},
+    ]
+    for point in body["years"]:
+        for field in ("dividends", "coupons", "total"):
+            assert len(point[field].split(".")[1]) == 2
+
+
+def test_income_by_year_supports_paid_and_expected_modes(
+    client: TestClient, db_session: Session
+) -> None:
+    _build_income_history(db_session)
+
+    paid = client.get("/api/dashboard/income-by-year", params={"mode": "paid"}).json()
+    expected = client.get("/api/dashboard/income-by-year", params={"mode": "expected"}).json()
+
+    assert paid["mode"] == "paid"
+    assert paid["years"] == client.get("/api/dashboard/income-by-year").json()["years"]
+    assert expected == {"mode": "expected", "currency": "RUB", "years": []}
+
+
+def test_income_by_year_expected_mode_returns_forecasts(
+    client: TestClient, db_session: Session
+) -> None:
+    bond = make_asset(db_session, secid="SU26238RMFS4", asset_type=AssetType.BOND)
+    add_operation(
+        db_session, bond, trade_date=date(2025, 1, 10), quantity=15, price_micro=100_000_000
+    )
+    add_income(
+        db_session,
+        bond,
+        kind=IncomeKind.COUPON,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2026, 12, 1),
+        per_unit_micro=35_000_000,
+    )
+
+    body = client.get("/api/dashboard/income-by-year", params={"mode": "expected"}).json()
+
+    assert body == {
+        "mode": "expected",
+        "currency": "RUB",
+        "years": [{"year": 2026, "dividends": "0.00", "coupons": "525.00", "total": "525.00"}],
+    }
+
+
+def test_income_by_year_cross_year_forecast_is_not_double_counted(
+    client: TestClient, db_session: Session
+) -> None:
+    stock = make_asset(db_session, secid="SBER")
+    add_operation(
+        db_session, stock, trade_date=date(2025, 1, 10), quantity=10, price_micro=100_000_000
+    )
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.PAID,
+        pay_date=date(2026, 1, 10),
+        record_date=date(2025, 12, 15),
+        amount_total_kopecks=20_000,
+    )
+    add_income(
+        db_session,
+        stock,
+        kind=IncomeKind.DIVIDEND,
+        status=IncomeStatus.EXPECTED,
+        pay_date=date(2025, 12, 20),
+        record_date=date(2025, 12, 1),
+        per_unit_micro=10_000_000,
+        external_id=f"manual:expected-dividend:{stock.id}:2025",
+    )
+
+    expected = client.get("/api/dashboard/income-by-year", params={"mode": "expected"}).json()
+    combined = client.get("/api/dashboard/income-by-year").json()
+
+    assert expected == {"mode": "expected", "currency": "RUB", "years": []}
+    assert combined["years"] == [
+        {"year": 2026, "dividends": "200.00", "coupons": "0.00", "total": "200.00"}
+    ]
+
+
+def test_income_by_year_on_an_empty_database(client: TestClient) -> None:
+    response = client.get("/api/dashboard/income-by-year")
+
+    assert response.status_code == 200
+    assert response.json() == {"mode": "all", "currency": "RUB", "years": []}
+
+
+def test_income_by_year_invalid_mode_is_422(client: TestClient) -> None:
+    response = client.get("/api/dashboard/income-by-year", params={"mode": "weekly"})
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert body["error"]["details"]["errors"][0]["field"] == "query.mode"

@@ -49,6 +49,14 @@ class IncomeStatus(StrEnum):
     PAID = "PAID"
 
 
+class IncomeByYearMode(StrEnum):
+    """Income scope of the dashboard by-year chart."""
+
+    ALL = "all"
+    PAID = "paid"
+    EXPECTED = "expected"
+
+
 class DataSource(StrEnum):
     """Where a record came from."""
 

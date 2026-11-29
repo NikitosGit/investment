@@ -1,0 +1,105 @@
+<section class="income-chart" aria-labelledby="income-by-year-title">
+  <header class="income-chart__head">
+    <div>
+      <h2 id="income-by-year-title">Дивиденды и купоны по годам</h2>
+      <p class="income-chart__hint">
+        Режим: {{ modeLabel() }}. Суммы сгруппированы по году выплаты.
+      </p>
+    </div>
+
+    <p-selectButton
+      [options]="modeOptions"
+      optionLabel="label"
+      optionValue="value"
+      [ngModel]="requestedMode()"
+      (ngModelChange)="onModeChange($event)"
+      [allowEmpty]="false"
+      [disabled]="loading()"
+      ariaLabel="Режим доходов по годам"
+    />
+  </header>
+
+  @if (error() && !data()) {
+    <app-error-state
+      title="Не удалось загрузить доходы по годам"
+      [message]="errorMessage()"
+      (retry)="retry()"
+    />
+  } @else if (loading() && !data()) {
+    <div class="income-chart__loading" role="status" aria-live="polite">
+      <p-progressSpinner strokeWidth="4" ariaLabel="Загрузка доходов по годам" />
+      <span>Загружаем доходы по годам…</span>
+    </div>
+  } @else if (data(); as incomeData) {
+    @if (error(); as apiError) {
+      <div class="income-chart__error" role="alert">
+        <p-message severity="error">{{ apiError.message }}</p-message>
+        <p-button
+          label="Повторить"
+          icon="pi pi-refresh"
+          severity="secondary"
+          [text]="true"
+          [disabled]="loading()"
+          (onClick)="retry()"
+        />
+      </div>
+    }
+
+    @if (isEmpty()) {
+      <app-empty-state
+        icon="pi pi-chart-bar"
+        title="Доходов по годам пока нет"
+        message="Дивиденды и купоны появятся здесь после выплат или прогнозов."
+      />
+    } @else {
+      <div class="income-chart__body">
+        <div class="income-chart__plot">
+          <div
+            class="income-chart__canvas"
+            role="img"
+            [attr.aria-label]="chartAriaLabel()"
+            [attr.aria-describedby]="tableId"
+          >
+            <p-chart
+              type="bar"
+              [data]="chartData()"
+              [options]="chartOptions()"
+              [ariaLabel]="chartAriaLabel()"
+            />
+          </div>
+
+          @if (loading()) {
+            <div class="income-chart__overlay" role="status" aria-live="polite">
+              <p-progressSpinner strokeWidth="4" ariaLabel="Обновление доходов по годам" />
+            </div>
+          }
+        </div>
+
+        <table class="visually-hidden" [id]="tableId">
+          <caption>
+            Дивиденды и купоны по годам, режим {{ modeLabel() }}, валюта
+            {{ incomeData.currency }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Год</th>
+              <th scope="col">Дивиденды</th>
+              <th scope="col">Купоны</th>
+              <th scope="col">Итого</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (point of incomeData.years; track point.year) {
+              <tr>
+                <td>{{ point.year }}</td>
+                <td>{{ point.dividends }}</td>
+                <td>{{ point.coupons }}</td>
+                <td>{{ point.total }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</section>

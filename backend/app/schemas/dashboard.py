@@ -3,12 +3,19 @@
 from datetime import date
 from typing import Self
 
+from app.core.enums import IncomeByYearMode
 from app.core.money import format_money
 from app.core.periods import DashboardPeriod as DashboardPeriod
 from app.schemas.common import ApiModel
 from app.schemas.income import IncomeItem
 from app.schemas.position import PositionItem
-from app.services.dashboard_service import DashboardData, DashboardTotals, SeriesPoint
+from app.services.dashboard_service import (
+    DashboardData,
+    DashboardTotals,
+    IncomeByYearData,
+    IncomeYearPoint,
+    SeriesPoint,
+)
 
 
 class DashboardTotalsOut(ApiModel):
@@ -84,4 +91,38 @@ class DashboardResponse(ApiModel):
             positions=[PositionItem.from_view(view) for view in data.positions],
             upcoming_coupons=[IncomeItem.from_view(view) for view in data.upcoming_coupons],
             is_partial=any(point.is_partial for point in data.series),
+        )
+
+
+class IncomeByYearPointOut(ApiModel):
+    """One year of the stacked income chart."""
+
+    year: int
+    dividends: str
+    coupons: str
+    total: str
+
+    @classmethod
+    def from_point(cls, point: IncomeYearPoint) -> Self:
+        return cls(
+            year=point.year,
+            dividends=format_money(point.dividends_kopecks),
+            coupons=format_money(point.coupons_kopecks),
+            total=format_money(point.total_kopecks),
+        )
+
+
+class IncomeByYearResponse(ApiModel):
+    """Income grouped by pay year for the requested mode."""
+
+    mode: IncomeByYearMode
+    currency: str
+    years: list[IncomeByYearPointOut]
+
+    @classmethod
+    def from_data(cls, data: IncomeByYearData) -> Self:
+        return cls(
+            mode=data.mode,
+            currency=data.currency,
+            years=[IncomeByYearPointOut.from_point(point) for point in data.years],
         )

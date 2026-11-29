@@ -28,6 +28,9 @@ export type PositionListResponse = Schemas['PositionListResponse'];
 export type DashboardResponse = Schemas['DashboardResponse'];
 export type DashboardTotalsOut = Schemas['DashboardTotalsOut'];
 export type DashboardSeriesPointOut = Schemas['DashboardSeriesPointOut'];
+export type IncomeByYearMode = Schemas['IncomeByYearMode'];
+export type IncomeByYearPointOut = Schemas['IncomeByYearPointOut'];
+export type IncomeByYearResponse = Schemas['IncomeByYearResponse'];
 
 export type IncomeItem = Schemas['IncomeItem'];
 export type IncomeListResponse = Schemas['IncomeListResponse'];

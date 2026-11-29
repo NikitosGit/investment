@@ -28,6 +28,7 @@ EXPECTED_OPERATIONS = {
     "/api/quotes/refresh": {"post"},
     "/api/quotes/manual": {"post"},
     "/api/dashboard": {"get"},
+    "/api/dashboard/income-by-year": {"get"},
     "/api/snapshots": {"get"},
     "/api/settings": {"get", "patch"},
     "/api/backup": {"post"},
@@ -40,6 +41,8 @@ REQUIRED_SCHEMAS = {
     "DashboardResponse",
     "DashboardTotalsOut",
     "DashboardSeriesPointOut",
+    "IncomeByYearPointOut",
+    "IncomeByYearResponse",
     "PositionItem",
     "IncomeItem",
     "IncomeTotalsOut",
@@ -79,6 +82,7 @@ STRING_MONEY_FIELDS = {
         "share",
     ),
     "IncomeItem": ("amount_per_unit", "amount_total"),
+    "IncomeByYearPointOut": ("dividends", "coupons", "total"),
     "OperationResponse": ("input_price", "price_rub"),
     "AssetDetail": ("initial_face_value", "current_face_value"),
     "SnapshotItem": ("market_value", "invested", "income_paid"),
@@ -183,6 +187,26 @@ def test_dashboard_period_enum(client: TestClient) -> None:
     )
 
     assert _enum_values(period["schema"]) == {"1M", "3M", "1Y", "ALL"}
+
+
+def test_income_by_year_mode_enum(client: TestClient) -> None:
+    schema = _schema(client)
+    components = schema["components"]["schemas"]
+    mode = next(
+        parameter
+        for parameter in schema["paths"]["/api/dashboard/income-by-year"]["get"]["parameters"]
+        if parameter["name"] == "mode"
+    )
+
+    mode_schema = mode["schema"]
+    if "$ref" in mode_schema:
+        mode_schema = components[mode_schema["$ref"].rsplit("/", 1)[-1]]
+    assert mode["required"] is False
+    assert mode["schema"]["default"] == "all"
+    assert _enum_values(mode_schema) == {"all", "paid", "expected"}
+    assert components["IncomeByYearResponse"]["properties"]["mode"]["$ref"].endswith(
+        "/IncomeByYearMode"
+    )
 
 
 def test_export_format_enum(client: TestClient) -> None:

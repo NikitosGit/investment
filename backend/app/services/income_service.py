@@ -9,7 +9,7 @@ read from the current replayed quantity (plan §6.5). Only actual payments
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -596,6 +596,52 @@ def expected_quantity(session: Session, income: Income) -> int:
     return current_quantity(session, income.asset_id)
 
 
+def iter_expected_amounts(
+    session: Session,
+    portfolio_id: int,
+    *,
+    kind: IncomeKind | None = None,
+) -> Iterator[tuple[Income, int, int]]:
+    """Yield expected rows with their entitled quantity and amount in kopecks.
+
+    A forecast whose asset already has a paid dividend in an overlapping year
+    (pay, registry or manual key year) is skipped, so callers never count it
+    twice. Quantities are cached per ``(asset_id, record_date)`` pair, which
+    keeps a multi-year schedule from replaying the same history for every row.
+    An optional ``kind`` narrows both the query and the paid-year map setup.
+    """
+
+    paid_years_by_asset: dict[int, set[int]] = {}
+    if kind in (None, IncomeKind.DIVIDEND):
+        for paid in session.scalars(
+            select(Income).where(
+                Income.portfolio_id == portfolio_id,
+                Income.kind == IncomeKind.DIVIDEND,
+                Income.status == IncomeStatus.PAID,
+            )
+        ):
+            paid_years_by_asset.setdefault(paid.asset_id, set()).update(dividend_years(paid))
+
+    statement = select(Income).where(
+        Income.portfolio_id == portfolio_id,
+        Income.status == IncomeStatus.EXPECTED,
+    )
+    if kind is not None:
+        statement = statement.where(Income.kind == kind)
+
+    quantities: dict[tuple[int, date | None], int] = {}
+    for row in session.scalars(statement):
+        if row.kind is IncomeKind.DIVIDEND and (
+            dividend_years(row) & paid_years_by_asset.get(row.asset_id, set())
+        ):
+            continue
+        cache_key = (row.asset_id, row.record_date if row.kind is IncomeKind.DIVIDEND else None)
+        if cache_key not in quantities:
+            quantities[cache_key] = expected_quantity(session, row)
+        quantity = quantities[cache_key]
+        yield row, quantity, expected_amount(row, quantity)
+
+
 def current_quantity(session: Session, asset_id: int) -> int:
     """Replay the operation history of an asset as of today and return quantity.
 
@@ -647,36 +693,12 @@ def _paid_sum(session: Session, portfolio_id: int, kind: IncomeKind) -> int:
 
 
 def _expected_sum(session: Session, portfolio_id: int, kind: IncomeKind) -> int:
-    paid_years_by_asset: dict[int, set[int]] = {}
-    if kind is IncomeKind.DIVIDEND:
-        for paid in session.scalars(
-            select(Income).where(
-                Income.portfolio_id == portfolio_id,
-                Income.kind == IncomeKind.DIVIDEND,
-                Income.status == IncomeStatus.PAID,
-            )
-        ):
-            paid_years_by_asset.setdefault(paid.asset_id, set()).update(dividend_years(paid))
-
-    rows = session.scalars(
-        select(Income).where(
-            Income.portfolio_id == portfolio_id,
-            Income.kind == kind,
-            Income.status == IncomeStatus.EXPECTED,
+    return sum(
+        amount_kopecks
+        for _row, _quantity, amount_kopecks in iter_expected_amounts(
+            session, portfolio_id, kind=kind
         )
     )
-    quantities: dict[tuple[int, date | None], int] = {}
-    total = 0
-    for row in rows:
-        if kind is IncomeKind.DIVIDEND and (
-            dividend_years(row) & paid_years_by_asset.get(row.asset_id, set())
-        ):
-            continue
-        cache_key = (row.asset_id, row.record_date if kind is IncomeKind.DIVIDEND else None)
-        if cache_key not in quantities:
-            quantities[cache_key] = expected_quantity(session, row)
-        total += expected_amount(row, quantities[cache_key])
-    return total
 
 
 def sync_coupons(session: Session, client: MoexClient, asset: Asset) -> int:

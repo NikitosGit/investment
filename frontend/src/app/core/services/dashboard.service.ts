@@ -2,7 +2,12 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiClient } from '../api/api-client.service';
-import type { DashboardResponse, Period } from '../api/models';
+import type {
+  DashboardResponse,
+  IncomeByYearMode,
+  IncomeByYearResponse,
+  Period,
+} from '../api/models';
 
 /** Typed access to the dashboard endpoint. */
 @Injectable({ providedIn: 'root' })
@@ -17,5 +22,10 @@ export class DashboardService {
    */
   getDashboard(period?: Period): Observable<DashboardResponse> {
     return this.api.get<DashboardResponse>('/dashboard', period ? { period } : undefined);
+  }
+
+  /** Dividends and coupons grouped by pay year for the requested mode. */
+  getIncomeByYear(mode: IncomeByYearMode = 'all'): Observable<IncomeByYearResponse> {
+    return this.api.get<IncomeByYearResponse>('/dashboard/income-by-year', { mode });
   }
 }

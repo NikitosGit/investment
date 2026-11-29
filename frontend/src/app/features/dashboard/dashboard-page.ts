@@ -25,6 +25,7 @@ import { DashboardService } from '../../core/services/dashboard.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { EmptyStateComponent } from '../../shared/ui/empty-state/empty-state.component';
 import { ErrorStateComponent } from '../../shared/ui/error-state/error-state.component';
+import { IncomeByYearChartComponent } from '../../shared/ui/income-by-year-chart/income-by-year-chart.component';
 import { LoadingSkeletonComponent } from '../../shared/ui/loading-skeleton/loading-skeleton.component';
 import { PageHeaderComponent } from '../../shared/ui/page-header/page-header.component';
 import { PeriodSwitcherComponent } from '../../shared/ui/period-switcher/period-switcher.component';
@@ -58,6 +59,7 @@ const PERIOD_LABELS: Record<Period, string> = {
     EmptyStateComponent,
     ErrorStateComponent,
     LoadingSkeletonComponent,
+    IncomeByYearChartComponent,
   ],
   providers: [DatePipe],
   templateUrl: './dashboard-page.html',

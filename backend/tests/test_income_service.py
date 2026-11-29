@@ -236,6 +236,34 @@ def test_totals_sums_paid_and_expected(db_session: Session, fixed_today: None) -
     assert totals.expected_coupons_kopecks == 53_100 + 53_100 + 36_000
 
 
+def test_iter_expected_amounts_caches_quantity_by_asset_and_date(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset = make_asset(db_session, asset_type=AssetType.BOND)
+    buy(db_session, asset, quantity=15, trade_date=date(2026, 1, 10))
+    make_expected(
+        db_session, asset, pay_date=date(2026, 7, 1), external_id="moex:coupon:1:2026-07-01"
+    )
+    make_expected(
+        db_session, asset, pay_date=date(2026, 8, 1), external_id="moex:coupon:1:2026-08-01"
+    )
+
+    calls: list[tuple[int, date | None]] = []
+    original = income_service.expected_quantity
+
+    def spy(session: Session, income: Income) -> int:
+        calls.append((income.asset_id, income.record_date))
+        return original(session, income)
+
+    monkeypatch.setattr(income_service, "expected_quantity", spy)
+
+    rows = list(income_service.iter_expected_amounts(db_session, portfolio_id=1))
+
+    assert [amount for _row, _quantity, amount in rows] == [53_100, 53_100]
+    # Both coupons belong to the same asset and use the current quantity.
+    assert calls == [(asset.id, None)]
+
+
 def test_list_filters_and_orders(db_session: Session) -> None:
     first = make_asset(db_session, secid="SBER")
     second = make_asset(db_session, asset_type=AssetType.BOND, secid="SU26238RMFS4")

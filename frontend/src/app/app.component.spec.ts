@@ -50,8 +50,12 @@ describe('AppComponent', () => {
   beforeEach(async () => {
     const dashboard = jasmine.createSpyObj<DashboardService>('DashboardService', [
       'getDashboard',
+      'getIncomeByYear',
     ]);
     dashboard.getDashboard.and.returnValue(of(DASHBOARD));
+    dashboard.getIncomeByYear.and.returnValue(
+      of({ mode: 'all', currency: 'RUB', years: [] }),
+    );
 
     await TestBed.configureTestingModule({
       imports: [AppComponent],

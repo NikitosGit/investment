@@ -11,6 +11,7 @@ import { ApiError } from '../../core/api/api-error';
 import type {
   DashboardResponse,
   DashboardSeriesPointOut,
+  IncomeByYearResponse,
   Period,
 } from '../../core/api/models';
 import { DashboardService } from '../../core/services/dashboard.service';
@@ -141,6 +142,15 @@ function normalize(value: string): string {
   return value.replace(/[\u00a0\u202f]/g, ' ');
 }
 
+const INCOME_BY_YEAR: IncomeByYearResponse = {
+  mode: 'all',
+  currency: 'RUB',
+  years: [
+    { year: 2025, dividends: '1000.00', coupons: '250.00', total: '1250.00' },
+    { year: 2026, dividends: '300.00', coupons: '525.00', total: '825.00' },
+  ],
+};
+
 function textOf(element: HTMLElement): string {
   return normalize(element.textContent ?? '');
 }
@@ -150,8 +160,12 @@ describe('DashboardPage', () => {
   let notifications: jasmine.SpyObj<NotificationService>;
 
   beforeEach(async () => {
-    dashboard = jasmine.createSpyObj<DashboardService>('DashboardService', ['getDashboard']);
+    dashboard = jasmine.createSpyObj<DashboardService>('DashboardService', [
+      'getDashboard',
+      'getIncomeByYear',
+    ]);
     dashboard.getDashboard.and.returnValue(of(makeDashboard()));
+    dashboard.getIncomeByYear.and.returnValue(of(INCOME_BY_YEAR));
 
     notifications = jasmine.createSpyObj<NotificationService>('NotificationService', [
       'success',
@@ -186,11 +200,14 @@ describe('DashboardPage', () => {
 
   it('loads without a period and renders five cards, positions and coupons', () => {
     const fixture = create();
+    const element = fixture.nativeElement as HTMLElement;
 
     expect(dashboard.getDashboard).toHaveBeenCalledTimes(1);
     expect(dashboard.getDashboard.calls.first().args.length).toBe(0);
+    expect(dashboard.getIncomeByYear).toHaveBeenCalledWith('all');
+    expect(element.querySelector('app-income-by-year-chart')).not.toBeNull();
+    expect(element.querySelector('[id^="income-by-year-table"]')).not.toBeNull();
 
-    const element = fixture.nativeElement as HTMLElement;
     const content = textOf(element);
 
     expect(element.querySelectorAll('app-stat-card').length).toBe(6);
@@ -391,6 +408,19 @@ describe('DashboardPage', () => {
     expect(dashboard.getDashboard).toHaveBeenCalledTimes(2);
     expect(element.querySelector('app-error-state')).toBeNull();
     expect(element.querySelectorAll('app-stat-card').length).toBe(6);
+  });
+
+  it('keeps the dashboard usable when the income-by-year chart fails', () => {
+    dashboard.getIncomeByYear.and.returnValue(
+      throwError(() => new ApiError(0, 'NETWORK_ERROR', 'Нет связи с сервером')),
+    );
+
+    const fixture = create();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelectorAll('app-stat-card').length).toBe(6);
+    expect(element.querySelector('app-income-by-year-chart app-error-state')).not.toBeNull();
+    expect(element.querySelector('p-table')).not.toBeNull();
   });
 
   it('shows a skeleton while the first response is pending', () => {
