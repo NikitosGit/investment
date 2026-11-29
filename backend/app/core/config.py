@@ -9,6 +9,9 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app import __version__
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_MOEX_CA_BUNDLE = Path("certs/russian_trusted_root_ca.pem")
+
 
 class Settings(BaseSettings):
     """Runtime settings for the backend.
@@ -35,6 +38,7 @@ class Settings(BaseSettings):
     moex_timeout_seconds: float = Field(default=10.0, gt=0)
     moex_retries: int = Field(default=3, ge=1, le=10)
     moex_user_agent: str = "investment-tracker/0.1"
+    moex_ca_bundle: Path | None = DEFAULT_MOEX_CA_BUNDLE
 
     tradealmanac_base_url: str = "https://tradealmanac.com/api/public/v1"
     tradealmanac_api_key: str = ""
@@ -62,6 +66,13 @@ class Settings(BaseSettings):
     @classmethod
     def _normalize_log_level(cls, value: str) -> str:
         return value.upper()
+
+    @field_validator("moex_ca_bundle", mode="before")
+    @classmethod
+    def _blank_ca_bundle_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @property
     def is_production(self) -> bool:

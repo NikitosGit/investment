@@ -55,6 +55,7 @@ curl http://127.0.0.1:8000/api/health
 | `MOEX_TIMEOUT_SECONDS` | Таймаут запроса к MOEX, сек | `10` |
 | `MOEX_RETRIES` | Число повторов при сбое MOEX | `3` |
 | `MOEX_USER_AGENT` | User-Agent для MOEX | `investment-tracker/0.1` |
+| `MOEX_CA_BUNDLE` | Дополнительный корневой CA для TLS MOEX (Russian Trusted Root CA); относительный путь — от `backend/` | `certs/russian_trusted_root_ca.pem` |
 | `TRADEALMANAC_BASE_URL` | Базовый URL публичного API TradeAlmanac | `https://tradealmanac.com/api/public/v1` |
 | `TRADEALMANAC_API_KEY` | API-ключ TradeAlmanac для дивидендов | — |
 | `TRADEALMANAC_TIMEOUT_SECONDS` | Таймаут запроса к TradeAlmanac, сек | `10` |
@@ -286,6 +287,21 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/app/api/schema.
 - **MOEX недоступен** — приложение продолжает работать на кэше котировок;
   `GET /api/health` покажет `moex=error` или `unknown`, плановый/ручной refresh
   можно повторить позже. Демо-данные работают полностью офлайн.
+- **MOEX возвращает `CERTIFICATE_VERIFY_FAILED` (self-signed certificate in
+  certificate chain), хотя сеть доступна** — `iss.moex.com` использует цепочку
+  `Russian Trusted Root CA` → `Russian Trusted Sub CA`, которой нет ни в
+  `certifi`, ни в Windows trust store. Не отключайте проверку TLS
+  (`verify=False`, `curl -k`, `NODE_TLS_REJECT_UNAUTHORIZED=0`): корневой
+  сертификат уже лежит в [`certs/russian_trusted_root_ca.pem`](certs/russian_trusted_root_ca.pem)
+  и подключается настройкой `MOEX_CA_BUNDLE` поверх `certifi`. Если файла нет,
+  клиент не падает и использует только `certifi`.
+  Проверить, что контекст собирается:
+  `uv run python -c "from app.core.config import Settings; from app.providers.moex.client import build_ssl_context; print(build_ssl_context(Settings().moex_ca_bundle) is not None)"`.
+  Обновление: скачайте официальный PEM
+  `https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt`, замените
+  файл, сверьте отпечаток SHA-256
+  `D2:6D:2D:02:31:B7:C3:9F:92:CC:73:85:12:BA:54:10:35:19:E4:40:5D:68:B5:BD:70:3E:97:88:CA:8E:CF:31`
+  и перезапустите приложение. Подробности — в [`certs/README.md`](certs/README.md).
 - **Сбросить демо-базу** — остановите сервер, при необходимости сохраните копию,
   удалите `data/investments.db` (и `-wal`/`-shm`, если есть), затем выполните
   `uv run alembic upgrade head` и `uv run python -m app.scripts.seed_demo`.

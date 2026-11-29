@@ -5,16 +5,19 @@ touches the database or the API layer.
 """
 
 import logging
+import ssl
 import threading
 import time
 from datetime import date
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import certifi
 import httpx
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.core.config import Settings
+from app.core.config import BACKEND_DIR, Settings
 from app.core.enums import PriceType
 from app.core.time import today_local
 from app.providers.dividends import DividendInfo
@@ -41,6 +44,42 @@ class _RetryableMoexError(Exception):
     """Internal marker for transient MOEX failures."""
 
 
+def _resolve_ca_bundle(ca_bundle: Path) -> Path | None:
+    """Return an existing CA bundle path, trying the backend directory too."""
+
+    if ca_bundle.is_absolute():
+        return ca_bundle if ca_bundle.is_file() else None
+    for base in (Path.cwd(), BACKEND_DIR):
+        candidate = base / ca_bundle
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def build_ssl_context(ca_bundle: Path | None) -> ssl.SSLContext | None:
+    """Build a verifying TLS context from certifi plus an extra CA bundle.
+
+    ``None`` means the caller should keep httpx/certifi defaults. A configured
+    but missing bundle also falls back to certifi instead of failing startup.
+    TLS verification is never disabled.
+    """
+
+    if ca_bundle is None:
+        return None
+    bundle_path = _resolve_ca_bundle(ca_bundle)
+    if bundle_path is None:
+        logger.warning(
+            "MOEX CA bundle not found at %s; falling back to certifi trust store",
+            ca_bundle,
+        )
+        return None
+
+    context = ssl.create_default_context(cafile=certifi.where())
+    context.load_verify_locations(cafile=str(bundle_path))
+    logger.debug("MOEX TLS includes extra CA bundle %s", bundle_path)
+    return context
+
+
 class MoexClient:
     """Minimal client for the MOEX ISS endpoints used by the application."""
 
@@ -55,6 +94,7 @@ class MoexClient:
         wait_initial: float = DEFAULT_WAIT_INITIAL,
         wait_max: float = DEFAULT_WAIT_MAX,
         http_client: httpx.Client | None = None,
+        ca_bundle: Path | None = None,
     ) -> None:
         """Create a client.
 
@@ -70,11 +110,16 @@ class MoexClient:
         self._lock = threading.Lock()
         self._last_request_at = 0.0
         self._owns_client = http_client is None
-        self._http = http_client or httpx.Client(
-            base_url=self._base_url,
-            timeout=timeout,
-            headers={"User-Agent": user_agent, "Accept": "application/json"},
-        )
+        if http_client is not None:
+            self._http = http_client
+        else:
+            verify: ssl.SSLContext | bool = build_ssl_context(ca_bundle) or True
+            self._http = httpx.Client(
+                base_url=self._base_url,
+                timeout=timeout,
+                headers={"User-Agent": user_agent, "Accept": "application/json"},
+                verify=verify,
+            )
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "MoexClient":
@@ -85,6 +130,7 @@ class MoexClient:
             timeout=settings.moex_timeout_seconds,
             retries=settings.moex_retries,
             user_agent=settings.moex_user_agent,
+            ca_bundle=settings.moex_ca_bundle,
         )
 
     def close(self) -> None:
