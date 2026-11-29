@@ -98,7 +98,7 @@
                 class="expected-dividends__amount"
                 inputmode="decimal"
                 autocomplete="off"
-                [ngModel]="row.amount"
+                [ngModel]="amountFor(row.asset.id)"
                 (ngModelChange)="onAmountChange(row.asset.id, $event)"
                 [disabled]="!row.enabled"
                 [attr.aria-invalid]="invalidIds().has(row.asset.id)"

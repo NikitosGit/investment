@@ -42,7 +42,11 @@ interface ExpectedDividendRow {
   asset: AssetListItem;
   quantity: number | null;
   enabled: boolean;
-  amount: string;
+}
+
+interface BuiltRows {
+  rows: ExpectedDividendRow[];
+  amounts: ReadonlyMap<number, string>;
 }
 
 const MIN_YEAR = 2000;
@@ -80,6 +84,7 @@ export class ExpectedDividendsDialogComponent {
   readonly year = signal(new Date().getFullYear());
   readonly yearOptions = signal<SelectOption<number>[]>([]);
   readonly rows = signal<ExpectedDividendRow[]>([]);
+  readonly amounts = signal<ReadonlyMap<number, string>>(new Map());
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly loadError = signal<string | null>(null);
@@ -127,7 +132,7 @@ export class ExpectedDividendsDialogComponent {
   }
 
   onIncludeChange(assetId: number, enabled: boolean): void {
-    this.updateRow(assetId, { enabled });
+    this.setRowEnabled(assetId, enabled);
     this.serverError.set(null);
     if (!enabled) {
       this.clearInvalid(assetId);
@@ -138,10 +143,18 @@ export class ExpectedDividendsDialogComponent {
   }
 
   onAmountChange(assetId: number, amount: string): void {
-    this.updateRow(assetId, { amount });
+    this.amounts.update((amounts) => {
+      const next = new Map(amounts);
+      next.set(assetId, amount);
+      return next;
+    });
     this.clearInvalid(assetId);
     this.validationError.set(null);
     this.serverError.set(null);
+  }
+
+  amountFor(assetId: number): string {
+    return this.amounts().get(assetId) ?? '';
   }
 
   retry(): void {
@@ -158,7 +171,7 @@ export class ExpectedDividendsDialogComponent {
     this.validationError.set(null);
 
     for (const row of this.selectedRows()) {
-      const amount = normalizeAmount(row.amount);
+      const amount = normalizeAmount(this.amountFor(row.asset.id));
       if (!isPositiveAmount(amount)) {
         invalid.add(row.asset.id);
         continue;
@@ -255,7 +268,9 @@ export class ExpectedDividendsDialogComponent {
             return;
           }
 
-          this.rows.set(buildRows(assets.items, positions, incomes.items));
+          const built = buildRows(assets.items, positions, incomes.items);
+          this.rows.set(built.rows);
+          this.amounts.set(built.amounts);
         },
         error: (error: unknown) => {
           if (sequence !== this.loadSequence) {
@@ -288,13 +303,16 @@ export class ExpectedDividendsDialogComponent {
     }, 0);
   }
 
-  private updateRow(
-    assetId: number,
-    patch: { enabled?: boolean; amount?: string },
-  ): void {
-    this.rows.update((rows) =>
-      rows.map((row) => (row.asset.id === assetId ? { ...row, ...patch } : row)),
-    );
+  private setRowEnabled(assetId: number, enabled: boolean): void {
+    this.rows.update((rows) => {
+      const row = rows.find((item) => item.asset.id === assetId);
+      if (!row || row.enabled === enabled) {
+        return rows;
+      }
+
+      row.enabled = enabled;
+      return [...rows];
+    });
   }
 
   private clearInvalid(assetId: number): void {
@@ -312,7 +330,7 @@ function buildRows(
   assets: readonly AssetListItem[],
   positions: PositionListResponse | null,
   incomes: readonly IncomeItem[],
-): ExpectedDividendRow[] {
+): BuiltRows {
   const quantities = new Map<number, number>(
     (positions?.items ?? []).map((position) => [position.asset.id, position.quantity]),
   );
@@ -328,18 +346,24 @@ function buildRows(
     }
   }
 
-  return assets
+  const amounts = new Map<number, string>();
+  const rows = assets
     .filter((asset) => asset.type === 'STOCK' && asset.is_active !== false)
     .sort((left, right) => left.secid.localeCompare(right.secid))
     .map((asset) => {
       const income = existing.get(asset.id);
+      if (income) {
+        amounts.set(asset.id, trimDecimalZeros(income.amount_per_unit ?? ''));
+      }
+
       return {
         asset,
         quantity: quantities.get(asset.id) ?? null,
         enabled: income !== undefined,
-        amount: income ? trimDecimalZeros(income.amount_per_unit ?? '') : '',
       };
     });
+
+  return { rows, amounts };
 }
 
 function normalizeAmount(value: string): string {

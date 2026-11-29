@@ -189,7 +189,7 @@ describe('ExpectedDividendsDialogComponent', () => {
     expect(component.rows().map((row) => row.asset.secid)).toEqual(['GAZP', 'SBER']);
     const sber = component.rows().find((row) => row.asset.secid === 'SBER');
     expect(sber?.enabled).toBeTrue();
-    expect(sber?.amount).toBe('30.42');
+    expect(component.amountFor(1)).toBe('30.42');
     expect(sber?.quantity).toBe(20);
     expect(content).toContain('SBER');
     expect(content).toContain('GAZP');
@@ -296,15 +296,41 @@ describe('ExpectedDividendsDialogComponent', () => {
 
     const fixture = create();
     const component = fixture.componentInstance;
-    const sber = component.rows().find((row) => row.asset.secid === 'SBER');
 
-    expect(sber?.amount).toBe('30.420001');
+    expect(component.amountFor(1)).toBe('30.420001');
     component.save();
     fixture.detectChanges();
 
     expect(incomes.upsertExpectedDividends).toHaveBeenCalledWith(component.year(), [
       { asset_id: 1, amount_per_unit: '30.420001' },
     ]);
+  });
+
+  it('keeps focus and the typed value while entering an amount', () => {
+    const fixture = create();
+    const component = fixture.componentInstance;
+    component.onIncludeChange(1, true);
+    fixture.detectChanges();
+
+    const input = fixture.nativeElement.querySelector(
+      '#expected-div-amount-1',
+    ) as HTMLInputElement | null;
+
+    expect(input).not.toBeNull();
+    input?.focus();
+
+    for (const value of ['3', '30', '30.', '30.4']) {
+      if (!input) {
+        break;
+      }
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(document.activeElement).toBe(input);
+    }
+
+    expect(component.amountFor(1)).toBe('30.4');
   });
 
   it('reloads existing dividends when the year changes', () => {
