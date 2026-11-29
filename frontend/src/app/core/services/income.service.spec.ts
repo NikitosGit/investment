@@ -27,6 +27,7 @@ const EMPTY_TOTALS = {
   dividends_paid: '0.00',
   coupons_paid: '0.00',
   expected_coupons: '0.00',
+  expected_dividends: '0.00',
 };
 
 describe('IncomeService', () => {
@@ -111,6 +112,33 @@ describe('IncomeService', () => {
     );
     expect(one.request.method).toBe('POST');
     one.flush({ assets: 1, updated: 0, failed: 0, amount_total: '0.00', errors: [] });
+  });
+
+  it('upserts expected dividends for one year', () => {
+    service
+      .upsertExpectedDividends(2026, [
+        { asset_id: 2, amount_per_unit: '30.42' },
+        { asset_id: 5, amount_per_unit: '12.5' },
+      ])
+      .subscribe();
+
+    const request = http.expectOne('/api/income/expected-dividends');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      year: 2026,
+      items: [
+        { asset_id: 2, amount_per_unit: '30.42' },
+        { asset_id: 5, amount_per_unit: '12.5' },
+      ],
+    });
+    request.flush({
+      created: 1,
+      updated: 1,
+      skipped: 0,
+      items: [INCOME],
+      totals: EMPTY_TOTALS,
+      warnings: [],
+    });
   });
 
   it('patches only changed fields and deletes', () => {

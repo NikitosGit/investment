@@ -11,6 +11,7 @@ import { ApiError } from '../../core/api/api-error';
 import type {
   AssetListItem,
   DividendSyncResponse,
+  ExpectedDividendsResponse,
   IncomeItem,
   IncomeListResponse,
 } from '../../core/api/models';
@@ -18,6 +19,7 @@ import { AssetsService } from '../../core/services/assets.service';
 import { IncomeService } from '../../core/services/income.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { IncomeFormDialogComponent } from './income-form-dialog/income-form-dialog.component';
+import { ExpectedDividendsDialogComponent } from './expected-dividends-dialog/expected-dividends-dialog.component';
 import { IncomePage } from './income-page';
 import { MarkPaidDialogComponent } from './mark-paid-dialog/mark-paid-dialog.component';
 
@@ -45,6 +47,17 @@ class MarkPaidDialogStubComponent {
   readonly income = input<IncomeItem | null>(null);
   readonly paid = output<IncomeItem>();
   readonly stale = output<void>();
+}
+
+@Component({
+  selector: 'app-expected-dividends-dialog',
+  standalone: true,
+  template: '',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class ExpectedDividendsDialogStubComponent {
+  readonly visible = model(false);
+  readonly saved = output<ExpectedDividendsResponse>();
 }
 
 const ASSETS: AssetListItem[] = [
@@ -125,10 +138,28 @@ const EXPECTED_COUPON: IncomeItem = {
   is_overdue: true,
 };
 
+const EXPECTED_DIVIDEND: IncomeItem = {
+  id: 4,
+  asset_id: 1,
+  asset_secid: 'SBER',
+  kind: 'DIVIDEND',
+  status: 'EXPECTED',
+  amount_per_unit: '30.42',
+  quantity: 10,
+  amount_total: '304.20',
+  currency: 'RUB',
+  record_date: '2026-05-15',
+  pay_date: '2026-12-31',
+  source: 'MANUAL',
+  note: 'Прогноз',
+  is_overdue: false,
+};
+
 const TOTALS = {
   dividends_paid: '200.00',
   coupons_paid: '525.00',
   expected_coupons: '1575.00',
+  expected_dividends: '500.00',
 };
 
 function response(items: IncomeItem[]): IncomeListResponse {
@@ -137,6 +168,7 @@ function response(items: IncomeItem[]): IncomeListResponse {
 
 const PAID_RESPONSE = response([PAID_DIVIDEND, PAID_COUPON]);
 const EXPECTED_RESPONSE = response([EXPECTED_COUPON]);
+const EXPECTED_DIVIDENDS_RESPONSE = response([EXPECTED_DIVIDEND]);
 const EMPTY_RESPONSE = response([]);
 
 function normalize(value: string): string {
@@ -157,6 +189,7 @@ describe('IncomePage', () => {
       'markPaid',
       'remove',
       'syncDividends',
+      'upsertExpectedDividends',
     ]);
     incomes.list.and.callFake((filters) =>
       of(filters?.status === 'EXPECTED' ? EXPECTED_RESPONSE : PAID_RESPONSE),
@@ -188,8 +221,20 @@ describe('IncomePage', () => {
       ],
     })
       .overrideComponent(IncomePage, {
-        remove: { imports: [IncomeFormDialogComponent, MarkPaidDialogComponent] },
-        add: { imports: [IncomeFormDialogStubComponent, MarkPaidDialogStubComponent] },
+        remove: {
+          imports: [
+            IncomeFormDialogComponent,
+            MarkPaidDialogComponent,
+            ExpectedDividendsDialogComponent,
+          ],
+        },
+        add: {
+          imports: [
+            IncomeFormDialogStubComponent,
+            MarkPaidDialogStubComponent,
+            ExpectedDividendsDialogStubComponent,
+          ],
+        },
       })
       .compileComponents();
   });
@@ -212,9 +257,11 @@ describe('IncomePage', () => {
       from: undefined,
       to: undefined,
     });
-    expect(element.querySelectorAll('app-stat-card').length).toBe(3);
+    expect(element.querySelectorAll('app-stat-card').length).toBe(4);
     expect(content).toContain('По всему портфелю');
     expect(content).toContain('1 575,00 ₽');
+    expect(content).toContain('Ожидаемые дивиденды');
+    expect(content).toContain('500,00 ₽');
     expect(content).toContain('200,00 ₽');
     expect(content).toContain('525,00 ₽');
     expect(content).toContain('SBER');
@@ -224,7 +271,7 @@ describe('IncomePage', () => {
     expect(element.querySelector('p-table table')?.getAttribute('aria-labelledby')).toBe(
       'income-list-title',
     );
-    expect(element.querySelectorAll('p-tab').length).toBe(2);
+    expect(element.querySelectorAll('p-tab').length).toBe(3);
     expect(element.querySelector('p-tab[value="PAID"]')?.getAttribute('role')).toBe('tab');
   });
 
@@ -245,6 +292,108 @@ describe('IncomePage', () => {
     });
     expect(component.status()).toBe('EXPECTED');
     expect(normalize(fixture.nativeElement.textContent)).toContain('Ожидаемые купоны');
+  });
+
+  it('loads the expected dividends tab and opens the bulk dialog', () => {
+    incomes.list.and.returnValue(of(EXPECTED_DIVIDENDS_RESPONSE));
+    const fixture = create();
+    const component = fixture.componentInstance;
+
+    component.onStatusChange('EXPECTED_DIVIDENDS');
+    fixture.detectChanges();
+
+    expect(component.expectedDividendsMode()).toBeTrue();
+    expect(component.tabValue()).toBe('EXPECTED_DIVIDENDS');
+    expect(incomes.list.calls.mostRecent().args[0]).toEqual({
+      status: 'EXPECTED',
+      kind: 'DIVIDEND',
+      assetId: undefined,
+      from: undefined,
+      to: undefined,
+    });
+    expect(normalize(fixture.nativeElement.textContent)).toContain('Ожидаемые дивиденды');
+    const content = normalize(fixture.nativeElement.textContent ?? '');
+    expect(content).toContain('SBER');
+    expect(content).toContain('30,42 ₽');
+    expect(content).toContain('304,20 ₽');
+    expect(incomes.list.calls.mostRecent().args[0]?.kind).toBe('DIVIDEND');
+
+    component.openExpectedDividends();
+    fixture.detectChanges();
+    expect(component.expectedDividendsDialogVisible()).toBeTrue();
+
+    component.onExpectedDividendsSaved({
+      created: 1,
+      updated: 0,
+      skipped: 0,
+      items: [EXPECTED_DIVIDEND],
+      totals: EXPECTED_DIVIDENDS_RESPONSE.totals,
+      warnings: [],
+    });
+    expect(component.expectedDividendsMode()).toBeTrue();
+    expect(incomes.list.calls.mostRecent().args[0]?.status).toBe('EXPECTED');
+    expect(incomes.list.calls.mostRecent().args[0]?.kind).toBe('DIVIDEND');
+  });
+
+  it('counts and resets asset/date filters in the expected dividends tab', () => {
+    incomes.list.and.returnValue(of(EXPECTED_DIVIDENDS_RESPONSE));
+    const fixture = create();
+    const component = fixture.componentInstance;
+
+    component.onStatusChange('EXPECTED_DIVIDENDS');
+    component.onAssetChange(1);
+    fixture.detectChanges();
+
+    expect(component.hasFilters()).toBeTrue();
+    expect(incomes.list.calls.mostRecent().args[0]?.assetId).toBe(1);
+    expect(incomes.list.calls.mostRecent().args[0]?.kind).toBe('DIVIDEND');
+
+    component.resetFilters();
+    fixture.detectChanges();
+
+    expect(component.hasFilters()).toBeFalse();
+    expect(incomes.list.calls.mostRecent().args[0]).toEqual({
+      status: 'EXPECTED',
+      kind: 'DIVIDEND',
+      assetId: undefined,
+      from: undefined,
+      to: undefined,
+    });
+  });
+
+  it('requests only coupons for the expected coupons tab', () => {
+    const fixture = create();
+    const component = fixture.componentInstance;
+
+    component.onStatusChange('EXPECTED');
+    fixture.detectChanges();
+
+    expect(incomes.list.calls.mostRecent().args[0]).toEqual({
+      status: 'EXPECTED',
+      kind: 'COUPON',
+      assetId: undefined,
+      from: undefined,
+      to: undefined,
+    });
+    expect(component.hasFilters()).toBeFalse();
+  });
+
+  it('does not open the coupon editor for a manual expected dividend', () => {
+    incomes.list.and.returnValue(of(EXPECTED_DIVIDENDS_RESPONSE));
+    const fixture = create();
+    const component = fixture.componentInstance;
+    component.onStatusChange('EXPECTED_DIVIDENDS');
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    const host = element.querySelector(
+      '[title="Изменить через «Добавить ожидаемые дивиденды»"]',
+    );
+
+    expect(component.isManualExpectedDividend(EXPECTED_DIVIDEND)).toBeTrue();
+    expect(host).not.toBeNull();
+    expect((host?.querySelector('button') as HTMLButtonElement | null)?.disabled).toBeTrue();
+    expect(component.formVisible()).toBeFalse();
   });
 
   it('sends kind, asset and ISO date filters and resets them', () => {
@@ -289,10 +438,12 @@ describe('IncomePage', () => {
 
     const content = normalize(element.textContent ?? '');
     expect(element.querySelectorAll('p-table tbody tr').length).toBe(1);
-    expect(element.querySelectorAll('app-stat-card').length).toBe(3);
+    expect(element.querySelectorAll('app-stat-card').length).toBe(4);
     expect(content).toContain('200,00 ₽');
     expect(content).toContain('525,00 ₽');
     expect(content).toContain('1 575,00 ₽');
+    expect(content).toContain('Ожидаемые дивиденды');
+    expect(content).toContain('500,00 ₽');
     expect(content).toContain('По всему портфелю');
   });
 
@@ -601,6 +752,18 @@ describe('IncomePage', () => {
 
     const options = confirmation.confirm.calls.mostRecent().args[0];
     expect(String(options.message)).toContain('MOEX может создать его снова');
+  });
+
+  it('warns that a manual expected dividend is not restored automatically', () => {
+    incomes.remove.and.returnValue(of(void 0));
+    const fixture = create();
+
+    fixture.componentInstance.deleteIncome(EXPECTED_DIVIDEND);
+
+    const options = confirmation.confirm.calls.mostRecent().args[0];
+    const message = String(options.message);
+    expect(message).toContain('не восстановится автоматически');
+    expect(message).not.toContain('MOEX');
   });
 
   it('keeps the list intact when deletion fails', () => {

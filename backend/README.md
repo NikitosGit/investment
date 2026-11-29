@@ -109,7 +109,18 @@ Seed не обращается к сети и создает:
 - Позиции: `GET /api/positions`.
 - Доходы: `GET/POST /api/income`, `PATCH/DELETE /api/income/{income_id}`,
   `POST /api/income/{income_id}/mark-paid`,
-  `POST /api/income/dividends/sync?asset_id=`.
+  `POST /api/income/dividends/sync?asset_id=`,
+  `POST /api/income/expected-dividends`.
+  Ожидаемые дивиденды задаются bulk-запросом на год: одна запись
+  `EXPECTED/DIVIDEND/MANUAL` на акцию, ключ
+  `manual:expected-dividend:{asset_id}:{year}`, количество — на дату реестра
+  (`record_date`, по умолчанию дата выплаты), а уже выплаченный дивиденд за
+  этот год удаляет прогноз и попадает в `skipped` + `warnings`. Год ключа
+  нельзя обойти через PATCH `pay_date`/`mark-paid` (другой год → `400`).
+  Итог `expected_dividends` отдаётся в income/dashboard totals и не входит в
+  `income_paid`/`dividends_paid`. Подробности —
+  [`../docs/EXPECTED_DIVIDENDS.md`](../docs/EXPECTED_DIVIDENDS.md) и
+  [`../docs/EXPECTED_DIVIDENDS_PROGRESS.md`](../docs/EXPECTED_DIVIDENDS_PROGRESS.md).
   Синхронизация дивидендов использует официальную библиотеку `tradealmanac`
   (метод `dividends_by_ticker`) и считает количество бумаг на дату закрытия
   реестра; ручные дивиденды за ту же дату не перезаписываются. Для работы
@@ -246,7 +257,7 @@ uv run ruff format --check .
 
 Тесты не используют сеть: ответы MOEX подменяются `respx` и фикстурами,
 брокерский парсер проверяется на обезличенном XLSX. Текущее состояние:
-**788 passed**, покрытие **98%** (сервисы — 98.6%, провайдеры — 95.1%). Если
+**827 passed**. Если
 `uv` не в `PATH`, используйте `python -m uv run ...` для любой команды. Все
 проверки (ruff, pytest, frontend tests/build) запускаются из корня через
 `.\verify.ps1`.
@@ -300,3 +311,4 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/app/api/schema.
 | 9. Тесты, OpenAPI, README, seed demo | ✅ готово |
 | 10. Импорт брокерских отчётов | ✅ готово |
 | 11. Phase 6: adjustments, РЕПО/СПБ, фонды | ✅ готово |
+| 12. Phase 7: ручные ожидаемые дивиденды | ✅ готово (7A backend + 7B UI) |

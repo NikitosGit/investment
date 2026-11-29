@@ -74,7 +74,7 @@ def test_mark_paid_with_explicit_amount(client: TestClient, db_session: Session)
     assert response.status_code == 200
     assert response.json()["amount_total"] == "500.00"
     # 500.00 RUB over 15 units, derived from the authoritative total.
-    assert response.json()["amount_per_unit"] == "33.33"
+    assert response.json()["amount_per_unit"] == "33.333333"
     assert response.json()["pay_date"] == "2026-12-15"
 
 

@@ -20,6 +20,7 @@ class DashboardTotalsOut(ApiModel):
     coupons_paid: str
     income_paid_total: str
     expected_coupons: str
+    expected_dividends: str
     positions_count: int
     assets_count: int
 
@@ -32,6 +33,7 @@ class DashboardTotalsOut(ApiModel):
             coupons_paid=format_money(totals.coupons_paid_kopecks),
             income_paid_total=format_money(totals.income_paid_total_kopecks),
             expected_coupons=format_money(totals.expected_coupons_kopecks),
+            expected_dividends=format_money(totals.expected_dividends_kopecks),
             positions_count=totals.positions_count,
             assets_count=totals.assets_count,
         )

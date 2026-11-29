@@ -21,6 +21,7 @@ EXPECTED_OPERATIONS = {
     "/api/positions": {"get"},
     "/api/income": {"get", "post"},
     "/api/income/dividends/sync": {"post"},
+    "/api/income/expected-dividends": {"post"},
     "/api/income/{income_id}": {"patch", "delete"},
     "/api/income/{income_id}/mark-paid": {"post"},
     "/api/quotes/{asset_id}/history": {"get"},
@@ -41,6 +42,9 @@ REQUIRED_SCHEMAS = {
     "DashboardSeriesPointOut",
     "PositionItem",
     "IncomeItem",
+    "IncomeTotalsOut",
+    "ExpectedDividendsIn",
+    "ExpectedDividendsResponse",
     "DividendSyncResponse",
     "SettingsResponse",
     "BackupResponse",
@@ -61,6 +65,7 @@ MONEY_FIELDS = (
     "coupons_paid",
     "income_paid_total",
     "expected_coupons",
+    "expected_dividends",
 )
 
 STRING_MONEY_FIELDS = {

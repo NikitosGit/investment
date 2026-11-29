@@ -11,14 +11,22 @@
     [disabled]="syncingDividends()"
     (onClick)="syncDividends()"
   />
+  @if (expectedDividendsMode()) {
+    <p-button
+      label="Добавить ожидаемые дивиденды"
+      icon="pi pi-plus"
+      (onClick)="openExpectedDividends()"
+    />
+  }
   <p-button label="Добавить доход" icon="pi pi-plus" (onClick)="openCreate()" />
 </app-page-header>
 
 <section class="income__tabs" aria-label="Статус доходов">
-  <p-tabs #incomeTabs [value]="status()" (valueChange)="onStatusChange($event)">
+  <p-tabs #incomeTabs [value]="tabValue()" (valueChange)="onStatusChange($event)">
     <p-tablist>
       <p-tab value="PAID">Выплаченные</p-tab>
       <p-tab value="EXPECTED">Ожидаемые купоны</p-tab>
+      <p-tab value="EXPECTED_DIVIDENDS">Ожидаемые дивиденды</p-tab>
     </p-tablist>
   </p-tabs>
 </section>
@@ -26,11 +34,11 @@
 <div
   class="income"
   role="tabpanel"
-  [attr.id]="incomeTabs.id() + '_tabpanel_' + status()"
-  [attr.aria-labelledby]="incomeTabs.id() + '_tab_' + status()"
+  [attr.id]="incomeTabs.id() + '_tabpanel_' + tabValue()"
+  [attr.aria-labelledby]="incomeTabs.id() + '_tab_' + tabValue()"
 >
   @if (initialLoading()) {
-    <app-loading-skeleton [cards]="3" [rows]="6" />
+    <app-loading-skeleton [cards]="4" [rows]="6" />
   } @else if (error() && !data()) {
     <app-error-state [message]="errorMessage()" (retry)="retry()" />
   } @else if (data(); as incomeData) {
@@ -62,6 +70,13 @@
           severity="warn"
           hint="По всему портфелю"
         />
+        <app-stat-card
+          label="Ожидаемые дивиденды"
+          [value]="incomeData.totals.expected_dividends | money"
+          icon="pi pi-chart-line"
+          severity="info"
+          hint="Ручной прогноз по акциям"
+        />
       </div>
     </section>
 
@@ -74,20 +89,22 @@
       </header>
 
       <div class="income__filters">
-        <div class="income__field">
-          <label class="income__label" for="income-kind-filter">Тип дохода</label>
-          <p-select
-            inputId="income-kind-filter"
-            [options]="kindOptions"
-            optionLabel="label"
-            optionValue="value"
-            [ngModel]="kind()"
-            (ngModelChange)="onKindChange($event)"
-            placeholder="Все типы"
-            [showClear]="true"
-            ariaLabel="Фильтр по типу дохода"
-          />
-        </div>
+        @if (!expectedDividendsMode() && status() === 'PAID') {
+          <div class="income__field">
+            <label class="income__label" for="income-kind-filter">Тип дохода</label>
+            <p-select
+              inputId="income-kind-filter"
+              [options]="kindOptions"
+              optionLabel="label"
+              optionValue="value"
+              [ngModel]="kind()"
+              (ngModelChange)="onKindChange($event)"
+              placeholder="Все типы"
+              [showClear]="true"
+              ariaLabel="Фильтр по типу дохода"
+            />
+          </div>
+        }
 
         <div class="income__field">
           <label class="income__label" for="income-asset-filter">Актив</label>
@@ -172,6 +189,12 @@
               severity="secondary"
               (onClick)="resetFilters()"
             />
+          } @else if (expectedDividendsMode()) {
+            <p-button
+              label="Добавить ожидаемые дивиденды"
+              icon="pi pi-plus"
+              (onClick)="openExpectedDividends()"
+            />
           } @else if (status() === 'PAID') {
             <p-button label="Добавить доход" icon="pi pi-plus" (onClick)="openCreate()" />
           }
@@ -240,15 +263,27 @@
                       (onClick)="openMarkPaid(income)"
                     />
                   }
-                  <p-button
-                    icon="pi pi-pencil"
-                    severity="secondary"
-                    [text]="true"
-                    [rounded]="true"
-                    [ariaLabel]="'Изменить доход ' + income.asset_secid"
-                    [attr.title]="'Изменить доход'"
-                    (onClick)="openEdit(income)"
-                  />
+                  @if (isManualExpectedDividend(income)) {
+                    <p-button
+                      icon="pi pi-pencil"
+                      severity="secondary"
+                      [text]="true"
+                      [rounded]="true"
+                      [disabled]="true"
+                      ariaLabel="Изменить через «Добавить ожидаемые дивиденды»"
+                      title="Изменить через «Добавить ожидаемые дивиденды»"
+                    />
+                  } @else {
+                    <p-button
+                      icon="pi pi-pencil"
+                      severity="secondary"
+                      [text]="true"
+                      [rounded]="true"
+                      [ariaLabel]="'Изменить доход ' + income.asset_secid"
+                      [attr.title]="'Изменить доход'"
+                      (onClick)="openEdit(income)"
+                    />
+                  }
                   <p-button
                     icon="pi pi-trash"
                     severity="danger"
@@ -291,4 +326,10 @@
   [income]="markingPaidIncome()"
   (paid)="onIncomePaid()"
   (stale)="onIncomeStale()"
+/>
+
+<app-expected-dividends-dialog
+  [visible]="expectedDividendsDialogVisible()"
+  (visibleChange)="expectedDividendsDialogVisible.set($event)"
+  (saved)="onExpectedDividendsSaved($event)"
 />

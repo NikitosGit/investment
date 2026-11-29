@@ -24,6 +24,7 @@ import { mapHttpError } from '../../core/api/api-error';
 import type { ApiError } from '../../core/api/api-error';
 import type {
   AssetListItem,
+  ExpectedDividendsResponse,
   IncomeItem,
   IncomeKind,
   IncomeListResponse,
@@ -45,6 +46,7 @@ import type { SelectOption } from '../../shared/ui/select-option';
 import { StatCardComponent } from '../../shared/ui/stat-card/stat-card.component';
 import { IncomeFormDialogComponent } from './income-form-dialog/income-form-dialog.component';
 import { toIncomeAssetOptions } from './income-options';
+import { ExpectedDividendsDialogComponent } from './expected-dividends-dialog/expected-dividends-dialog.component';
 import { MarkPaidDialogComponent } from './mark-paid-dialog/mark-paid-dialog.component';
 
 /** Income list: paid/expected tabs, portfolio totals, filters and CRUD. */
@@ -70,6 +72,7 @@ import { MarkPaidDialogComponent } from './mark-paid-dialog/mark-paid-dialog.com
     LoadingSkeletonComponent,
     IncomeFormDialogComponent,
     MarkPaidDialogComponent,
+    ExpectedDividendsDialogComponent,
   ],
   providers: [DatePipe],
   templateUrl: './income-page.html',
@@ -99,6 +102,8 @@ export class IncomePage implements OnInit {
   readonly editingIncome = signal<IncomeItem | null>(null);
   readonly markPaidVisible = signal(false);
   readonly markingPaidIncome = signal<IncomeItem | null>(null);
+  readonly expectedDividendsMode = signal(false);
+  readonly expectedDividendsDialogVisible = signal(false);
   readonly deletingIncomeId = signal<number | null>(null);
   readonly syncingDividends = signal(false);
 
@@ -118,13 +123,25 @@ export class IncomePage implements OnInit {
   readonly errorMessage = computed(() => this.error()?.message ?? '');
   readonly items = computed<IncomeItem[]>(() => this.data()?.items ?? []);
   readonly isEmpty = computed(() => this.items().length === 0);
+  readonly tabValue = computed(() =>
+    this.expectedDividendsMode() ? 'EXPECTED_DIVIDENDS' : this.status(),
+  );
   readonly hasFilters = computed(
     () =>
-      this.kind() !== null || this.assetId() !== null || this.from() !== null || this.to() !== null,
+      this.assetId() !== null ||
+      this.from() !== null ||
+      this.to() !== null ||
+      (this.status() === 'PAID' &&
+        !this.expectedDividendsMode() &&
+        this.kind() !== null),
   );
-  readonly listHeading = computed(() =>
-    this.status() === 'PAID' ? 'Выплаченные' : 'Ожидаемые купоны',
-  );
+  readonly listHeading = computed(() => {
+    if (this.expectedDividendsMode()) {
+      return 'Ожидаемые дивиденды';
+    }
+
+    return this.status() === 'PAID' ? 'Выплаченные' : 'Ожидаемые купоны';
+  });
   readonly itemCount = computed(() => this.items().length);
 
   readonly assetOptions = computed<SelectOption<number>[]>(() =>
@@ -136,12 +153,20 @@ export class IncomePage implements OnInit {
       return 'По выбранным фильтрам доходов нет';
     }
 
+    if (this.expectedDividendsMode()) {
+      return 'Ожидаемых дивидендов пока нет';
+    }
+
     return this.status() === 'PAID' ? 'Выплаченных доходов пока нет' : 'Ожидаемых купонов нет';
   });
 
   readonly emptyMessage = computed(() => {
     if (this.hasFilters()) {
       return 'Измените условия фильтра или сбросьте их, чтобы увидеть все доходы.';
+    }
+
+    if (this.expectedDividendsMode()) {
+      return 'Задайте прогноз по акциям за год — сумма будет рассчитана по количеству на дату реестра.';
     }
 
     return this.status() === 'PAID'
@@ -160,12 +185,24 @@ export class IncomePage implements OnInit {
   }
 
   onStatusChange(value: string | number | undefined): void {
-    const status: IncomeStatus = value === 'EXPECTED' ? 'EXPECTED' : 'PAID';
+    if (value === 'EXPECTED_DIVIDENDS') {
+      if (this.expectedDividendsMode()) {
+        return;
+      }
 
-    if (status === this.status()) {
+      this.expectedDividendsMode.set(true);
+      this.status.set('EXPECTED');
+      this.load({ reset: true });
       return;
     }
 
+    const status: IncomeStatus = value === 'EXPECTED' ? 'EXPECTED' : 'PAID';
+
+    if (!this.expectedDividendsMode() && status === this.status()) {
+      return;
+    }
+
+    this.expectedDividendsMode.set(false);
     this.status.set(status);
     this.load({ reset: true });
   }
@@ -225,7 +262,8 @@ export class IncomePage implements OnInit {
             this.notifications.success(`Дивиденды обновлены: ${result.updated}.`);
           }
 
-          if (this.status() !== 'PAID') {
+          if (this.expectedDividendsMode() || this.status() !== 'PAID') {
+            this.expectedDividendsMode.set(false);
             this.status.set('PAID');
             this.load({ reset: true });
             return;
@@ -243,6 +281,24 @@ export class IncomePage implements OnInit {
     this.formVisible.set(true);
   }
 
+  openExpectedDividends(): void {
+    this.expectedDividendsDialogVisible.set(true);
+  }
+
+  onExpectedDividendsSaved(_result: ExpectedDividendsResponse): void {
+    this.expectedDividendsMode.set(true);
+    this.status.set('EXPECTED');
+    this.load({ reset: true });
+  }
+
+  isManualExpectedDividend(income: IncomeItem): boolean {
+    return (
+      income.status === 'EXPECTED' &&
+      income.kind === 'DIVIDEND' &&
+      income.source === 'MANUAL'
+    );
+  }
+
   openEdit(income: IncomeItem): void {
     this.editingIncome.set(income);
     this.formVisible.set(true);
@@ -256,7 +312,8 @@ export class IncomePage implements OnInit {
   onIncomeSaved(income: IncomeItem): void {
     // A manually added income is always PAID: switch to the matching tab so
     // the new row is visible even when it was created from EXPECTED.
-    if (income.status !== this.status()) {
+    if (this.expectedDividendsMode() || income.status !== this.status()) {
+      this.expectedDividendsMode.set(false);
       this.status.set(income.status);
       this.load({ reset: true });
       return;
@@ -276,10 +333,16 @@ export class IncomePage implements OnInit {
   }
 
   deleteIncome(income: IncomeItem): void {
-    const expected = income.status === 'EXPECTED';
-    const warning = expected
+    const expectedCoupon = income.status === 'EXPECTED' && income.kind === 'COUPON';
+    const expectedDividend =
+      income.status === 'EXPECTED' &&
+      income.kind === 'DIVIDEND' &&
+      income.source === 'MANUAL';
+    const warning = expectedCoupon
       ? ' Это ожидаемый купон: при следующей синхронизации MOEX может создать его снова.'
-      : '';
+      : expectedDividend
+        ? ' Это ручной прогноз дивиденда: после удаления он не восстановится автоматически.'
+        : '';
 
     this.confirmation.confirm({
       header: 'Удаление дохода',
@@ -359,9 +422,19 @@ export class IncomePage implements OnInit {
   }
 
   private buildFilters(): IncomeFilters {
+    if (this.expectedDividendsMode()) {
+      return {
+        status: 'EXPECTED',
+        kind: 'DIVIDEND',
+        assetId: this.assetId() ?? undefined,
+        from: toIsoDate(this.from()) ?? undefined,
+        to: toIsoDate(this.to()) ?? undefined,
+      };
+    }
+
     return {
       status: this.status(),
-      kind: this.kind() ?? undefined,
+      kind: this.status() === 'EXPECTED' ? 'COUPON' : this.kind() ?? undefined,
       assetId: this.assetId() ?? undefined,
       from: toIsoDate(this.from()) ?? undefined,
       to: toIsoDate(this.to()) ?? undefined,

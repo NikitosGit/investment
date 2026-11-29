@@ -41,6 +41,7 @@ class DashboardTotals:
     coupons_paid_kopecks: int
     income_paid_total_kopecks: int
     expected_coupons_kopecks: int
+    expected_dividends_kopecks: int
     positions_count: int
     assets_count: int
 
@@ -103,6 +104,7 @@ def get_dashboard(session: Session, period: str = DEFAULT_DASHBOARD_PERIOD) -> D
             dividends_paid_kopecks=0,
             coupons_paid_kopecks=0,
             expected_coupons_kopecks=0,
+            dividends_expected_kopecks=0,
         )
     else:
         income_totals = income_service.totals(session, portfolio_id=portfolio.id)
@@ -116,6 +118,7 @@ def get_dashboard(session: Session, period: str = DEFAULT_DASHBOARD_PERIOD) -> D
             income_totals.dividends_paid_kopecks + income_totals.coupons_paid_kopecks
         ),
         expected_coupons_kopecks=income_totals.expected_coupons_kopecks,
+        expected_dividends_kopecks=income_totals.dividends_expected_kopecks,
         positions_count=len(positions),
         assets_count=_assets_count(session),
     )

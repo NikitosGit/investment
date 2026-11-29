@@ -172,10 +172,28 @@ const QUOTES: QuoteItem[] = [
   },
 ];
 
+const EXPECTED_DIVIDEND: IncomeItem = {
+  id: 3,
+  asset_id: 1,
+  asset_secid: 'SBER',
+  kind: 'DIVIDEND',
+  status: 'EXPECTED',
+  amount_per_unit: '30.420001',
+  quantity: 100000,
+  amount_total: '3042000.10',
+  currency: 'RUB',
+  record_date: '2026-12-31',
+  pay_date: '2026-12-31',
+  source: 'MANUAL',
+  note: 'Прогноз',
+  is_overdue: false,
+};
+
 const TOTALS = {
   dividends_paid: '200.00',
   coupons_paid: '0.00',
   expected_coupons: '525.00',
+  expected_dividends: '0.00',
 };
 
 function normalize(value: string): string {
@@ -224,7 +242,15 @@ describe('AssetDetailPage', () => {
       'markPaid',
       'remove',
     ]);
-    incomes.list.and.returnValue(of({ items: INCOMES, totals: TOTALS }));
+    incomes.list.and.callFake((filters) =>
+      of({
+        items:
+          filters?.kind === 'DIVIDEND' && filters?.status === 'EXPECTED'
+            ? [EXPECTED_DIVIDEND]
+            : INCOMES,
+        totals: TOTALS,
+      }),
+    );
 
     quotes = jasmine.createSpyObj<QuotesService>('QuotesService', [
       'history',
@@ -324,6 +350,28 @@ describe('AssetDetailPage', () => {
     expect(rows[0].querySelectorAll('p-button').length).toBe(2);
   });
 
+  it('shows expected dividends separately from expected coupons', () => {
+    const fixture = create();
+    const element = fixture.nativeElement as HTMLElement;
+    const coupons = element.querySelector('#asset-expected-incomes-title')?.parentElement as
+      | HTMLElement
+      | null;
+    const dividends = element.querySelector('#asset-expected-dividends-title')?.parentElement as
+      | HTMLElement
+      | null;
+
+    expect(incomes.list).toHaveBeenCalledWith({
+      assetId: 1,
+      kind: 'DIVIDEND',
+      status: 'EXPECTED',
+    });
+    expect(coupons?.textContent).toContain('Ожидаемые купоны');
+    expect(coupons?.textContent).not.toContain('Дивиденд');
+    expect(dividends?.textContent).toContain('Ожидаемые дивиденды');
+    expect(dividends?.textContent).toContain('Ожидаемый');
+    expect(normalize(dividends?.textContent ?? '')).toContain('3 042 000,10 ₽');
+  });
+
   it('shows a no-position state with an add-operation CTA', () => {
     positions.getPositions.and.returnValue(
       of({ items: [], total_market_value: '0.00', total_invested: '0.00' }),
@@ -346,6 +394,7 @@ describe('AssetDetailPage', () => {
       'asset-operations-title',
       'asset-paid-incomes-title',
       'asset-expected-incomes-title',
+      'asset-expected-dividends-title',
       'asset-quotes-title',
     ]);
   });

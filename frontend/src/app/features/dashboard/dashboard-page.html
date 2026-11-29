@@ -1,7 +1,7 @@
 <app-page-header title="Дашборд" [subtitle]="subtitle()" />
 
 @if (initialLoading()) {
-  <app-loading-skeleton [cards]="5" [rows]="4" />
+  <app-loading-skeleton [cards]="6" [rows]="4" />
 } @else if (error() && !data()) {
   <app-error-state [message]="errorMessage()" (retry)="retry()" />
 } @else if (data(); as dashboard) {
@@ -48,6 +48,13 @@
           icon="pi pi-calendar-clock"
           severity="warn"
           hint="Будущие выплаты по текущим позициям"
+        />
+        <app-stat-card
+          label="Ожидаемые дивиденды"
+          [value]="dashboard.totals.expected_dividends | money"
+          icon="pi pi-chart-line"
+          severity="info"
+          hint="Ручной прогноз по акциям"
         />
       </section>
 

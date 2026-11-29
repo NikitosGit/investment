@@ -52,7 +52,7 @@ def test_list_returns_contract_and_totals(
         "asset_secid": "SBER",
         "kind": "DIVIDEND",
         "status": "PAID",
-        "amount_per_unit": "10.00",
+        "amount_per_unit": "10.000000",
         "quantity": 20,
         "amount_total": "200.00",
         "currency": "RUB",
@@ -65,13 +65,14 @@ def test_list_returns_contract_and_totals(
     coupon = body["items"][1]
     assert coupon["quantity"] == 15
     assert coupon["amount_total"] == "531.00"
-    assert coupon["amount_per_unit"] == "35.40"
+    assert coupon["amount_per_unit"] == "35.400000"
     assert coupon["source"] == "MANUAL"
 
     assert body["totals"] == {
         "dividends_paid": "200.00",
         "coupons_paid": "0.00",
         "expected_coupons": "531.00",
+        "expected_dividends": "0.00",
     }
 
 
@@ -99,6 +100,7 @@ def test_list_filters(client: TestClient, db_session: Session) -> None:
         "dividends_paid": "200.00",
         "coupons_paid": "0.00",
         "expected_coupons": "531.00",
+        "expected_dividends": "0.00",
     }
 
     by_kind = client.get("/api/income", params={"kind": "COUPON"}).json()["items"]
@@ -125,7 +127,7 @@ def test_create_dividend(client: TestClient, db_session: Session) -> None:
     assert body["asset_secid"] == "SBER"
     assert body["kind"] == "DIVIDEND"
     assert body["status"] == "PAID"
-    assert body["amount_per_unit"] == "10.00"
+    assert body["amount_per_unit"] == "10.000000"
     assert body["amount_total"] == "200.00"
     assert body["quantity"] == 20
     assert body["source"] == "MANUAL"
@@ -158,7 +160,7 @@ def test_create_manual_coupon(client: TestClient, db_session: Session) -> None:
     body = response.json()
     assert body["kind"] == "COUPON"
     assert body["amount_total"] == "525.00"
-    assert body["amount_per_unit"] == "35.00"
+    assert body["amount_per_unit"] == "35.000000"
 
 
 def test_create_with_zero_quantity_is_accepted(client: TestClient, db_session: Session) -> None:
@@ -188,7 +190,7 @@ def test_patch_paid_values(client: TestClient, db_session: Session) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["amount_total"] == "250.00"
-    assert body["amount_per_unit"] == "12.50"
+    assert body["amount_per_unit"] == "12.500000"
     assert body["pay_date"] == "2026-07-20"
     assert body["note"] == "Уточнено"
 

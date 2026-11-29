@@ -41,6 +41,7 @@ function makeDashboard(overrides: Partial<DashboardResponse> = {}): DashboardRes
       coupons_paid: '525.00',
       income_paid_total: '725.00',
       expected_coupons: '1575.00',
+      expected_dividends: '300.00',
       positions_count: 2,
       assets_count: 2,
     },
@@ -192,12 +193,14 @@ describe('DashboardPage', () => {
     const element = fixture.nativeElement as HTMLElement;
     const content = textOf(element);
 
-    expect(element.querySelectorAll('app-stat-card').length).toBe(5);
+    expect(element.querySelectorAll('app-stat-card').length).toBe(6);
     expect(content).toContain('16 242,00 ₽');
     expect(content).toContain('15 918,45 ₽');
     expect(content).toContain('200,00 ₽');
     expect(content).toContain('525,00 ₽');
     expect(content).toContain('1 575,00 ₽');
+    expect(content).toContain('Ожидаемые дивиденды');
+    expect(content).toContain('300,00 ₽');
 
     expect(element.querySelectorAll('p-table tbody tr').length).toBe(2);
     expect(content).toContain('SBER');
@@ -387,7 +390,7 @@ describe('DashboardPage', () => {
 
     expect(dashboard.getDashboard).toHaveBeenCalledTimes(2);
     expect(element.querySelector('app-error-state')).toBeNull();
-    expect(element.querySelectorAll('app-stat-card').length).toBe(5);
+    expect(element.querySelectorAll('app-stat-card').length).toBe(6);
   });
 
   it('shows a skeleton while the first response is pending', () => {
@@ -405,7 +408,7 @@ describe('DashboardPage', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('app-loading-skeleton')).toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('app-stat-card').length).toBe(5);
+    expect(fixture.nativeElement.querySelectorAll('app-stat-card').length).toBe(6);
   });
 
   it('keeps the last good data and shows a toast when a refresh fails', () => {

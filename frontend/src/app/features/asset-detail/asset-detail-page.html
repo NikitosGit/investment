@@ -344,6 +344,40 @@
             </div>
           }
         </div>
+
+        <div class="asset-detail__income-group">
+          <h3 id="asset-expected-dividends-title">Ожидаемые дивиденды</h3>
+          @if (expectedDividends().length === 0) {
+            <p class="asset-detail__muted">Ожидаемых дивидендов нет.</p>
+          } @else {
+            <div class="asset-detail__mini-scroll">
+              <table
+                class="asset-detail__mini-table"
+                aria-labelledby="asset-expected-dividends-title"
+              >
+                <thead>
+                  <tr>
+                    <th scope="col">Дата</th>
+                    <th scope="col">Тип</th>
+                    <th scope="col" class="text-right">Сумма</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (income of expectedDividends(); track income.id) {
+                    <tr>
+                      <td>
+                        {{ income.pay_date | date }}
+                        <p-tag value="Ожидаемый" severity="info" [rounded]="true" />
+                      </td>
+                      <td>{{ incomeKindLabel(income.kind) }}</td>
+                      <td class="text-right mono">{{ income.amount_total | money }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
       </div>
     </section>
 

@@ -251,6 +251,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/income/expected-dividends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Задать ожидаемые дивиденды за год
+         * @description Create or update manual expected dividends of stocks for one year.
+         *
+         *     A paid dividend of the same asset in the same year is never overwritten;
+         *     it is reported in ``warnings`` instead.
+         */
+        post: operations["upsert_expected_dividends_api_income_expected_dividends_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/income/{income_id}": {
         parameters: {
             query?: never;
@@ -1038,6 +1061,8 @@ export interface components {
             income_paid_total: string;
             /** Expected Coupons */
             expected_coupons: string;
+            /** Expected Dividends */
+            expected_dividends: string;
             /** Positions Count */
             positions_count: number;
             /** Assets Count */
@@ -1086,6 +1111,49 @@ export interface components {
             amount_total: string;
             /** Errors */
             errors: components["schemas"]["DividendSyncErrorOut"][];
+        };
+        /**
+         * ExpectedDividendItemIn
+         * @description One expected dividend of a bulk request, in rubles per unit.
+         */
+        ExpectedDividendItemIn: {
+            /** Asset Id */
+            asset_id: number;
+            /** Amount Per Unit */
+            amount_per_unit: number | string;
+            /** Pay Date */
+            pay_date?: string | null;
+            /** Record Date */
+            record_date?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * ExpectedDividendsIn
+         * @description Request body for a bulk upsert of expected dividends of one year.
+         */
+        ExpectedDividendsIn: {
+            /** Year */
+            year: number;
+            /** Items */
+            items: components["schemas"]["ExpectedDividendItemIn"][];
+        };
+        /**
+         * ExpectedDividendsResponse
+         * @description Counters, touched rows, portfolio totals and skip warnings.
+         */
+        ExpectedDividendsResponse: {
+            /** Created */
+            created: number;
+            /** Updated */
+            updated: number;
+            /** Skipped */
+            skipped: number;
+            /** Items */
+            items: components["schemas"]["IncomeItem"][];
+            totals: components["schemas"]["IncomeTotalsOut"];
+            /** Warnings */
+            warnings: string[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1208,6 +1276,8 @@ export interface components {
             coupons_paid: string;
             /** Expected Coupons */
             expected_coupons: string;
+            /** Expected Dividends */
+            expected_dividends: string;
         };
         /**
          * IncomeUpdateIn
@@ -2054,6 +2124,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DividendSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upsert_expected_dividends_api_income_expected_dividends_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedDividendsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpectedDividendsResponse"];
                 };
             };
             /** @description Validation Error */

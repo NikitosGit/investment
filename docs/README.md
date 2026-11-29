@@ -12,7 +12,7 @@ RUB.
 - **Frontend:** Angular 20, PrimeNG, Chart.js.
 - **Внешние данные:** MOEX ISS для поиска, котировок и купонов; TradeAlmanac для
   выплаченных дивидендов.
-- **Документ обновлён:** 2026-11-22.
+- **Документ обновлён:** 2026-11-29.
 
 ## Содержание
 
@@ -85,16 +85,18 @@ RUB.
 - Ожидаемые купоны облигаций из графика MOEX.
 - Подтверждение фактической выплаты купона с редактируемой суммой.
 - Ручное добавление фактических дивидендов и купонов.
+- Ручные ожидаемые дивиденды на год: одна запись на акцию и год, количество
+  восстанавливается на дату реестра.
 - Автозагрузка выплаченных дивидендов из TradeAlmanac.
 - Количество бумаг для дивиденда определяется на дату закрытия реестра, а не по
   текущей позиции.
 - Итоги по портфелю: выплаченные дивиденды, выплаченные купоны, ожидаемые
-  купоны.
+  купоны и ожидаемые дивиденды.
 
 ### Дашборд и история
 
 - Карточки: стоимость портфеля, вложенные средства, выплаченный доход,
-  ожидаемые купоны.
+  ожидаемые купоны и ожидаемые дивиденды.
 - График стоимости за `1M`, `3M`, `1Y`, `ALL`.
 - Таблица открытых позиций и ближайшие купоны.
 - Ежедневные snapshots для истории и диагностики.
@@ -301,6 +303,26 @@ python -m uv run python -m app.scripts.seed_demo
 Без `TRADEALMANAC_API_KEY` endpoint отвечает
 `503 DIVIDEND_SOURCE_NOT_CONFIGURED`.
 
+### Ожидаемые (ручные) дивиденды
+
+Прогноз задаётся на год одним bulk-запросом. Для каждой акции хранится одна
+запись `EXPECTED / DIVIDEND / MANUAL` с ключом
+`manual:expected-dividend:{asset_id}:{year}`; сумма на единицу задаётся в рублях
+(до 6 знаков), дата выплаты по умолчанию — 31 декабря года, дата реестра — по
+умолчанию дата выплаты. Итог считается от количества на дату реестра:
+`amount_per_unit × quantity`. Если дивиденд за этот год уже выплачен (`PAID`),
+прогноз удаляется и не перезаписывается, а причина возвращается в `warnings`.
+Повторный запрос обновляет существующую запись. Год закреплён в ключе: PATCH
+`pay_date` и `mark-paid` не могут увести дату в другой год.
+
+```http
+POST /api/income/expected-dividends
+{"year": 2026, "items": [{"asset_id": 2, "amount_per_unit": "30.42"}]}
+```
+
+Подробный сценарий, расчёт количества на дату реестра и ограничения —
+[`EXPECTED_DIVIDENDS.md`](EXPECTED_DIVIDENDS.md).
+
 ## Модель данных
 
 | Таблица | Назначение |
@@ -329,7 +351,7 @@ python -m uv run python -m app.scripts.seed_demo
 | Активы | `GET/POST /api/assets`, `GET /api/assets/search`, `POST /api/assets/{id}/refresh` |
 | Операции | `GET/POST /api/operations`, `PATCH/DELETE /api/operations/{id}` |
 | Позиции | `GET /api/positions` |
-| Доходы | `GET/POST /api/income`, `PATCH/DELETE /api/income/{id}`, `POST /api/income/{id}/mark-paid`, `POST /api/income/dividends/sync` |
+| Доходы | `GET/POST /api/income`, `PATCH/DELETE /api/income/{id}`, `POST /api/income/{id}/mark-paid`, `POST /api/income/dividends/sync`, `POST /api/income/expected-dividends` |
 | Котировки | `GET /api/quotes/{id}/history`, `POST /api/quotes/refresh`, `POST /api/quotes/manual` |
 | Дашборд | `GET /api/dashboard`, `GET /api/snapshots` |
 | Настройки | `GET/PATCH /api/settings` |
@@ -364,7 +386,7 @@ npm run build
 
 Тесты backend не ходят в реальную сеть: MOEX и TradeAlmanac-клиенты замоканы,
 парсинг проверяется на обезличенных фикстурах. Frontend-тесты используют
-`HttpTestingController`. Текущее состояние: **788 backend**, **298 frontend**;
+`HttpTestingController`. Текущее состояние: **827 backend**, **314 frontend**;
 `ruff` и `npm run build` чистые.
 
 Все проверки одной командой из корня репозитория:
@@ -387,6 +409,8 @@ npm run build
 | [`BROKER_IMPORT.md`](BROKER_IMPORT.md) | Импорт сделок из отчёта Т-Банка: UI, API, CLI, ограничения |
 | [`BROKER_IMPORT_PLAN.md`](BROKER_IMPORT_PLAN.md) | План и принятые решения по импорту брокерских отчётов |
 | [`BROKER_IMPORT_PROGRESS.md`](BROKER_IMPORT_PROGRESS.md) | Прогресс импорта, review-отчёты и известные долги |
+| [`EXPECTED_DIVIDENDS.md`](EXPECTED_DIVIDENDS.md) | Ручные ожидаемые дивиденды: UI, API, расчёт и ограничения |
+| [`EXPECTED_DIVIDENDS_PROGRESS.md`](EXPECTED_DIVIDENDS_PROGRESS.md) | Ожидаемые дивиденды Phase 7A/7B: контракт, review, проверки |
 | [`BROKER_IMPORT_FINAL.md`](reviews/BROKER_IMPORT_FINAL.md) | Финальный review фичи и закрытие Required |
 | [`BROKER_IMPORT_PHASE6*.md`](reviews/BROKER_IMPORT_PHASE6A.md) | Review Phase 6a/6b/UI/6c: adjustments, РЕПО/СПБ, фонды, реальный импорт |
 | [`BACKEND_PLAN.md`](BACKEND_PLAN.md) | Детальный backend-план, модели, API, расчёты |
@@ -401,8 +425,9 @@ npm run build
 - Один пользователь, один портфель, без авторизации.
 - Только RUB; иностранные активы и валюты не поддерживаются.
 - Дробные количества не поддерживаются.
-- Комиссии, налоги, дивидендные прогнозы и корпоративные действия (кроме
-  амортизации облигаций) не учитываются.
+- Комиссии, налоги и корпоративные действия (кроме амортизации облигаций) не
+  учитываются. Дивидендные прогнозы задаются вручную на год, без автозагрузки
+  будущих выплат.
 - История графика начинается с первой доступной операции/котировки.
 - Для дивидендов нужен ключ TradeAlmanac; лимиты провайдера — 60 запросов в
   минуту и 1000 в сутки на ключ.

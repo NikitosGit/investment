@@ -11,6 +11,8 @@ from app.core.enums import IncomeKind, IncomeStatus
 from app.db.models.income import Income
 from app.schemas.income import (
     DividendSyncResponse,
+    ExpectedDividendsIn,
+    ExpectedDividendsResponse,
     IncomeCreateIn,
     IncomeItem,
     IncomeListResponse,
@@ -72,6 +74,46 @@ def sync_dividends(
 
     result = dividend_service.sync_all_dividends(session, client, asset_id=asset_id)
     return DividendSyncResponse.from_result(result)
+
+
+@router.post(
+    "/expected-dividends",
+    response_model=ExpectedDividendsResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Задать ожидаемые дивиденды за год",
+)
+def upsert_expected_dividends(
+    payload: ExpectedDividendsIn, session: DbSession
+) -> ExpectedDividendsResponse:
+    """Create or update manual expected dividends of stocks for one year.
+
+    A paid dividend of the same asset in the same year is never overwritten;
+    it is reported in ``warnings`` instead.
+    """
+
+    result = income_service.upsert_expected_dividends(
+        session,
+        year=payload.year,
+        items=[
+            income_service.ExpectedDividendInput(
+                asset_id=item.asset_id,
+                amount_per_unit=item.amount_per_unit,
+                pay_date=item.pay_date,
+                record_date=item.record_date,
+                note=item.note,
+            )
+            for item in payload.items
+        ],
+    )
+    views = income_service.build_views(session, result.incomes)
+    return ExpectedDividendsResponse(
+        created=result.created,
+        updated=result.updated,
+        skipped=result.skipped,
+        items=[IncomeItem.from_view(view) for view in views],
+        totals=IncomeTotalsOut.from_totals(income_service.totals(session)),
+        warnings=result.warnings,
+    )
 
 
 @router.post(

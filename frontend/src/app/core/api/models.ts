@@ -36,6 +36,9 @@ export type IncomeCreateIn = Schemas['IncomeCreateIn'];
 export type IncomeUpdateIn = Schemas['IncomeUpdateIn'];
 export type MarkPaidIn = Schemas['MarkPaidIn'];
 export type DividendSyncResponse = Schemas['DividendSyncResponse'];
+export type ExpectedDividendItemIn = Schemas['ExpectedDividendItemIn'];
+export type ExpectedDividendsIn = Schemas['ExpectedDividendsIn'];
+export type ExpectedDividendsResponse = Schemas['ExpectedDividendsResponse'];
 
 export type OperationResponse = Schemas['OperationResponse'];
 export type OperationListResponse = Schemas['OperationListResponse'];

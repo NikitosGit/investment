@@ -22,6 +22,7 @@ from app.db.models.asset import Asset
 from app.db.models.income import Income
 from app.providers.dividends import DividendInfo, DividendSource
 from app.services import portfolio_service, position_service
+from app.services.income_overlap import dividend_years, remove_expected_dividends
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,8 @@ def sync_dividends(session: Session, client: DividendSource, asset: Asset) -> Di
     Existing source rows are recalculated so a corrected operation history or
     a changed dividend amount is reflected on the next synchronization. Manual
     dividends for the same registry date are never overwritten or duplicated.
+    A manual expected dividend of the same asset and year is removed so the
+    actual payment is not counted twice.
     """
 
     if asset.type is not AssetType.STOCK:
@@ -91,6 +94,9 @@ def sync_dividends(session: Session, client: DividendSource, asset: Asset) -> Di
 
         if income is None:
             if _has_manual_dividend(session, asset.id, dividend.record_date):
+                remove_expected_dividends(
+                    session, asset_id=asset.id, years=dividend.record_date.year
+                )
                 continue
             income = Income(
                 portfolio_id=portfolio.id,
@@ -103,6 +109,7 @@ def sync_dividends(session: Session, client: DividendSource, asset: Asset) -> Di
             session.add(income)
 
         _apply_dividend(income, asset, dividend, quantity)
+        remove_expected_dividends(session, asset_id=asset.id, years=dividend_years(income))
         updated += 1
         total_kopecks += quantity_cost_kopecks(quantity, dividend.amount_per_unit_micro)
 

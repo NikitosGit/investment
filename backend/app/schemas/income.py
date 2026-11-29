@@ -1,7 +1,9 @@
 """Income API schemas.
 
-Money crosses the API boundary as fixed two-decimal strings. Expected coupons
-return computed quantity and amount; paid rows return the stored values.
+Totals cross the API boundary as fixed two-decimal strings, while a per-unit
+amount keeps six decimals so a bulk forecast can be reopened without losing
+precision. Expected coupons return computed quantity and amount; paid rows
+return the stored values.
 """
 
 from datetime import date
@@ -11,7 +13,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.enums import DataSource, IncomeKind, IncomeStatus
-from app.core.money import format_money, micro_to_kopecks
+from app.core.money import format_money, format_price
 from app.schemas.common import ApiModel
 from app.services.dividend_service import DividendSyncResult
 from app.services.income_service import IncomeTotals, IncomeView
@@ -39,7 +41,7 @@ class IncomeItem(ApiModel):
     def from_view(cls, view: IncomeView) -> Self:
         income = view.income
         per_unit = (
-            format_money(micro_to_kopecks(income.amount_per_unit_micro))
+            format_price(income.amount_per_unit_micro)
             if income.amount_per_unit_micro is not None
             else None
         )
@@ -72,6 +74,7 @@ class IncomeTotalsOut(ApiModel):
     dividends_paid: str
     coupons_paid: str
     expected_coupons: str
+    expected_dividends: str
 
     @classmethod
     def from_totals(cls, totals: IncomeTotals) -> Self:
@@ -79,6 +82,7 @@ class IncomeTotalsOut(ApiModel):
             dividends_paid=format_money(totals.dividends_paid_kopecks),
             coupons_paid=format_money(totals.coupons_paid_kopecks),
             expected_coupons=format_money(totals.expected_coupons_kopecks),
+            expected_dividends=format_money(totals.dividends_expected_kopecks),
         )
 
 
@@ -173,3 +177,35 @@ class MarkPaidIn(BaseModel):
 
     amount_total: Decimal | None = Field(default=None, gt=0, decimal_places=2)
     pay_date: date | None = None
+
+
+class ExpectedDividendItemIn(BaseModel):
+    """One expected dividend of a bulk request, in rubles per unit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: int
+    amount_per_unit: Decimal = Field(gt=0, decimal_places=6)
+    pay_date: date | None = None
+    record_date: date | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ExpectedDividendsIn(BaseModel):
+    """Request body for a bulk upsert of expected dividends of one year."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    year: int
+    items: list[ExpectedDividendItemIn]
+
+
+class ExpectedDividendsResponse(ApiModel):
+    """Counters, touched rows, portfolio totals and skip warnings."""
+
+    created: int
+    updated: int
+    skipped: int
+    items: list[IncomeItem]
+    totals: IncomeTotalsOut
+    warnings: list[str]

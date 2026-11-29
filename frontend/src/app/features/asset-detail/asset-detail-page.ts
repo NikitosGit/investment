@@ -110,6 +110,7 @@ export class AssetDetailPage {
   readonly positions = signal<PositionListResponse | null>(null);
   readonly operations = signal<OperationResponse[]>([]);
   readonly incomes = signal<IncomeItem[]>([]);
+  readonly expectedDividends = signal<IncomeItem[]>([]);
   readonly quotes = signal<QuoteItem[]>([]);
 
   readonly loading = signal(false);
@@ -164,7 +165,9 @@ export class AssetDetailPage {
     this.incomes().filter((income) => income.status === 'PAID'),
   );
   readonly expectedIncomes = computed(() =>
-    this.incomes().filter((income) => income.status === 'EXPECTED'),
+    this.incomes().filter(
+      (income) => income.status === 'EXPECTED' && income.kind === 'COUPON',
+    ),
   );
 
   readonly subtitle = computed(() => {
@@ -338,6 +341,7 @@ export class AssetDetailPage {
     this.positions.set(null);
     this.operations.set([]);
     this.incomes.set([]);
+    this.expectedDividends.set([]);
     this.quotes.set([]);
     this.quotesError.set(null);
     this.quotesSequence += 1;
@@ -348,6 +352,11 @@ export class AssetDetailPage {
       positions: this.positionsService.getPositions(),
       operations: this.operationsService.list({ assetId }),
       incomes: this.incomeService.list({ assetId }),
+      expectedDividends: this.incomeService.list({
+        assetId,
+        kind: 'DIVIDEND',
+        status: 'EXPECTED',
+      }),
     })
       .pipe(
         finalize(() => {
@@ -358,7 +367,7 @@ export class AssetDetailPage {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: ({ asset, positions, operations, incomes }) => {
+        next: ({ asset, positions, operations, incomes, expectedDividends }) => {
           if (sequence !== this.loadSequence) {
             return;
           }
@@ -367,6 +376,7 @@ export class AssetDetailPage {
           this.positions.set(positions);
           this.operations.set(operations.items);
           this.incomes.set(incomes.items);
+          this.expectedDividends.set(expectedDividends.items);
           this.loadQuotes(assetId, this.quotePeriod());
         },
         error: (error: unknown) => {
@@ -418,10 +428,15 @@ export class AssetDetailPage {
       positions: this.positionsService.getPositions(),
       operations: this.operationsService.list({ assetId }),
       incomes: this.incomeService.list({ assetId }),
+      expectedDividends: this.incomeService.list({
+        assetId,
+        kind: 'DIVIDEND',
+        status: 'EXPECTED',
+      }),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ positions, operations, incomes }) => {
+        next: ({ positions, operations, incomes, expectedDividends }) => {
           if (sequence !== this.detailsSequence || this.numericId() !== assetId) {
             return;
           }
@@ -429,6 +444,7 @@ export class AssetDetailPage {
           this.positions.set(positions);
           this.operations.set(operations.items);
           this.incomes.set(incomes.items);
+          this.expectedDividends.set(expectedDividends.items);
         },
         error: (error: unknown) => {
           if (sequence === this.detailsSequence) {

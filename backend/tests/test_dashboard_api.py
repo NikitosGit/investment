@@ -35,6 +35,7 @@ TOTALS_FIELDS = {
     "coupons_paid",
     "income_paid_total",
     "expected_coupons",
+    "expected_dividends",
     "positions_count",
     "assets_count",
 }
@@ -100,6 +101,7 @@ def test_dashboard_default_period_and_contract(client: TestClient, db_session: S
         "coupons_paid": "525.00",
         "income_paid_total": "725.00",
         "expected_coupons": "675.00",
+        "expected_dividends": "0.00",
         "positions_count": 2,
         "assets_count": 2,
     }

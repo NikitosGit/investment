@@ -55,7 +55,7 @@ def test_sync_endpoint_creates_paid_dividend(client: TestClient, db_session: Ses
     assert item["asset_secid"] == "SBER"
     assert item["source"] == "MOEX"
     assert item["quantity"] == 20
-    assert item["amount_per_unit"] == "10.00"
+    assert item["amount_per_unit"] == "10.000000"
     assert item["amount_total"] == "200.00"
     assert item["record_date"] == "2026-01-10"
     assert item["pay_date"] == "2026-01-10"

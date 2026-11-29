@@ -8,6 +8,7 @@ read from the current replayed quantity (plan §6.5). Only actual payments
 (``PAID``) persist ``quantity`` and ``amount_total_kopecks`` (plan §6.6).
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -15,7 +16,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.enums import DataSource, IncomeKind, IncomeStatus
+from app.core.enums import AssetType, DataSource, IncomeKind, IncomeStatus
 from app.core.errors import AppError, ErrorCode
 from app.core.money import quantity_cost_kopecks, unit_price_from_total_micro
 from app.core.time import today_local
@@ -28,11 +29,17 @@ from app.services import (
     portfolio_service,
     position_service,
 )
+from app.services.income_overlap import (
+    dividend_years,
+    expected_dividend_external_id,
+    remove_expected_dividends,
+)
 from app.services.income_rules import (
     UPDATE_FIELDS,
     MoneyInput,
     apply_expected_changes,
     apply_paid_changes,
+    ensure_expected_pay_date_year,
     ensure_quantity,
     positive_kopecks,
     positive_micro,
@@ -57,6 +64,33 @@ class IncomeTotals:
     dividends_paid_kopecks: int
     coupons_paid_kopecks: int
     expected_coupons_kopecks: int
+    dividends_expected_kopecks: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedDividendInput:
+    """One manually entered expected dividend of a bulk request."""
+
+    asset_id: int
+    amount_per_unit: MoneyInput
+    pay_date: date | None = None
+    record_date: date | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExpectedDividendResult:
+    """Outcome of a bulk upsert of expected dividends."""
+
+    created: int
+    updated: int
+    skipped: int
+    incomes: list[Income]
+    warnings: list[str]
+
+
+# The API accepts the current year and two planning years ahead.
+EXPECTED_DIVIDEND_MAX_YEARS_AHEAD = 2
 
 
 def list_incomes(
@@ -102,10 +136,10 @@ def get_income(session: Session, income_id: int) -> Income:
 def build_views(session: Session, incomes: Sequence[Income]) -> list[IncomeView]:
     """Attach secids and computed amounts to income records.
 
-    Asset secids are loaded in one query and the current quantity of every
-    asset is replayed at most once. For ``EXPECTED`` rows the quantity and the
-    total are computed from the current position; for ``PAID`` rows the stored
-    values are authoritative.
+    Asset secids are loaded in one query and each required position is replayed
+    at most once. For ``EXPECTED`` dividends the quantity is taken on the
+    registry date when it is known, otherwise from the current position. For
+    ``EXPECTED`` coupons and ``PAID`` rows the existing rules apply.
     """
 
     if not incomes:
@@ -116,7 +150,7 @@ def build_views(session: Session, incomes: Sequence[Income]) -> list[IncomeView]
         session.execute(select(Asset.id, Asset.secid).where(Asset.id.in_(asset_ids))).all()
     )
     today = today_local()
-    quantities: dict[int, int] = {}
+    quantities: dict[tuple[int, date | None], int] = {}
 
     views: list[IncomeView] = []
     for income in incomes:
@@ -132,10 +166,12 @@ def build_views(session: Session, incomes: Sequence[Income]) -> list[IncomeView]
             )
             continue
 
-        quantity = quantities.get(income.asset_id)
+        on_date = income.record_date if income.kind is IncomeKind.DIVIDEND else None
+        cache_key = (income.asset_id, on_date)
+        quantity = quantities.get(cache_key)
         if quantity is None:
-            quantity = current_quantity(session, income.asset_id)
-            quantities[income.asset_id] = quantity
+            quantity = expected_quantity(session, income)
+            quantities[cache_key] = quantity
         views.append(
             IncomeView(
                 income=income,
@@ -188,7 +224,8 @@ def create_manual(
     allowed and stored as is). The total is authoritative: the per-unit value
     is always derived from the total when the quantity is positive, and stored
     as ``None`` at zero quantity. A supplied per-unit value is validated for
-    the request contract but does not change the stored amount.
+    the request contract but does not change the stored amount. A paid dividend
+    replaces a manual forecast of the same asset and year.
     """
 
     asset = asset_service.get_asset(session, asset_id)
@@ -220,6 +257,8 @@ def create_manual(
         note=note,
     )
     session.add(income)
+    if kind is IncomeKind.DIVIDEND:
+        remove_expected_dividends(session, asset_id=asset.id, years=dividend_years(income))
     try:
         session.commit()
     except Exception:
@@ -229,13 +268,214 @@ def create_manual(
     return income
 
 
+def upsert_expected_dividends(
+    session: Session,
+    *,
+    year: int,
+    items: Sequence[ExpectedDividendInput],
+) -> ExpectedDividendResult:
+    """Create or update manual expected dividends of one year atomically.
+
+    Every asset/year pair has one row keyed by ``external_id``. The registry
+    date defaults to the pay date and is used to replay the entitled quantity.
+    A paid dividend of the asset in the same year takes precedence: an existing
+    manual forecast is deleted, no new row is created, and the reason is
+    returned as a warning. All structure is validated before the first write;
+    any later failure rolls the whole unit of work back.
+    """
+
+    if not items:
+        raise AppError(
+            ErrorCode.BAD_REQUEST,
+            "Список ожидаемых дивидендов пуст",
+            status_code=400,
+            details={"items": 0},
+        )
+
+    today = today_local()
+    if year < 2000 or year > today.year + EXPECTED_DIVIDEND_MAX_YEARS_AHEAD:
+        raise AppError(
+            ErrorCode.BAD_REQUEST,
+            "Год прогноза вне допустимого диапазона",
+            status_code=400,
+            details={
+                "year": year,
+                "min": 2000,
+                "max": today.year + EXPECTED_DIVIDEND_MAX_YEARS_AHEAD,
+            },
+        )
+
+    counts = Counter(item.asset_id for item in items)
+    duplicate_ids = sorted(asset_id for asset_id, count in counts.items() if count > 1)
+    if duplicate_ids:
+        raise AppError(
+            ErrorCode.BAD_REQUEST,
+            "Актив указан несколько раз в одном запросе",
+            status_code=400,
+            details={"asset_ids": duplicate_ids},
+        )
+
+    asset_ids = {item.asset_id for item in items}
+    assets = (
+        {asset.id: asset for asset in session.scalars(select(Asset).where(Asset.id.in_(asset_ids)))}
+        if asset_ids
+        else {}
+    )
+    missing_ids = sorted(asset_ids - set(assets))
+    if missing_ids:
+        raise AppError(
+            ErrorCode.ASSET_NOT_FOUND,
+            f"Актив {missing_ids[0]} не найден",
+            status_code=404,
+            details={"asset_ids": missing_ids},
+        )
+    non_stock = sorted(
+        asset_id for asset_id, asset in assets.items() if asset.type is not AssetType.STOCK
+    )
+    if non_stock:
+        raise AppError(
+            ErrorCode.BAD_REQUEST,
+            "Ожидаемые дивиденды доступны только для акций",
+            status_code=400,
+            details={"asset_ids": non_stock},
+        )
+
+    year_end = date(year, 12, 31)
+    resolved: list[tuple[ExpectedDividendInput, Asset, date, date, str]] = []
+    for item in items:
+        if item.pay_date is not None and item.pay_date.year != year:
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                "Дата выплаты должна относиться к выбранному году",
+                status_code=400,
+                details={
+                    "asset_id": item.asset_id,
+                    "pay_date": item.pay_date.isoformat(),
+                    "year": year,
+                },
+            )
+        if item.record_date is not None and item.record_date.year != year:
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                "Дата реестра должна относиться к выбранному году",
+                status_code=400,
+                details={
+                    "asset_id": item.asset_id,
+                    "record_date": item.record_date.isoformat(),
+                    "year": year,
+                },
+            )
+        pay_date = item.pay_date or year_end
+        record_date = item.record_date or pay_date
+        resolved.append(
+            (
+                item,
+                assets[item.asset_id],
+                pay_date,
+                record_date,
+                expected_dividend_external_id(item.asset_id, year),
+            )
+        )
+
+    external_ids = {external_id for _item, _asset, _pay_date, _record_date, external_id in resolved}
+    paid_years_by_asset: dict[int, set[int]] = {}
+    paid_rows = session.scalars(
+        select(Income).where(
+            Income.asset_id.in_(asset_ids),
+            Income.kind == IncomeKind.DIVIDEND,
+            Income.status == IncomeStatus.PAID,
+        )
+    )
+    for paid in paid_rows:
+        paid_years_by_asset.setdefault(paid.asset_id, set()).update(dividend_years(paid))
+    existing_by_external_id = {
+        income.external_id: income
+        for income in session.scalars(select(Income).where(Income.external_id.in_(external_ids)))
+    }
+
+    created = 0
+    updated = 0
+    skipped = 0
+    touched: list[Income] = []
+    warnings: list[str] = []
+    portfolio = None
+
+    try:
+        for item, asset, pay_date, record_date, external_id in resolved:
+            if year in paid_years_by_asset.get(asset.id, set()):
+                removed = remove_expected_dividends(session, asset_id=asset.id, years=year)
+                skipped += 1
+                action = "прогноз удалён" if removed else "прогноз не создан"
+                warnings.append(f"{asset.secid}: дивиденд за {year} год уже выплачен, {action}")
+                continue
+
+            existing = existing_by_external_id.get(external_id)
+            if existing is not None:
+                if (
+                    existing.status is not IncomeStatus.EXPECTED
+                    or existing.kind is not IncomeKind.DIVIDEND
+                    or existing.source is not DataSource.MANUAL
+                ):
+                    skipped += 1
+                    warnings.append(f"{asset.secid}: существующая запись за {year} год не изменена")
+                    continue
+                existing.amount_per_unit_micro = positive_micro(
+                    item.amount_per_unit, "amount_per_unit"
+                )
+                if item.pay_date is not None:
+                    existing.pay_date = item.pay_date
+                if item.record_date is not None:
+                    existing.record_date = item.record_date
+                if item.note is not None:
+                    existing.note = item.note
+                updated += 1
+                touched.append(existing)
+                continue
+
+            if portfolio is None:
+                portfolio = portfolio_service.ensure_default_portfolio(session, commit=False)
+            income = Income(
+                portfolio_id=portfolio.id,
+                asset_id=asset.id,
+                kind=IncomeKind.DIVIDEND,
+                status=IncomeStatus.EXPECTED,
+                amount_per_unit_micro=positive_micro(item.amount_per_unit, "amount_per_unit"),
+                quantity=None,
+                amount_total_kopecks=None,
+                currency="RUB",
+                record_date=record_date,
+                pay_date=pay_date,
+                source=DataSource.MANUAL,
+                external_id=external_id,
+                note=item.note,
+            )
+            session.add(income)
+            created += 1
+            touched.append(income)
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+    return ExpectedDividendResult(
+        created=created,
+        updated=updated,
+        skipped=skipped,
+        incomes=touched,
+        warnings=warnings,
+    )
+
+
 def update_income(session: Session, income_id: int, changes: dict) -> Income:
     """Apply the provided fields to an income record.
 
     Expected coupons only accept display fields: their amounts are derived from
     the position and their pay date is the key of the MOEX schedule (and of the
-    ``external_id`` used for idempotent synchronization). Paid rows keep the
-    monetary invariants: a non-negative quantity and a non-null total.
+    ``external_id`` used for idempotent synchronization). A manual expected
+    dividend may change its amount, pay date within the key year, registry date
+    and note. Paid rows keep the monetary invariants: a non-negative quantity
+    and a non-null total.
     """
 
     income = get_income(session, income_id)
@@ -268,7 +508,13 @@ def mark_paid(
     amount_total: MoneyInput | None = None,
     pay_date: date | None = None,
 ) -> Income:
-    """Confirm an expected coupon as paid, computing amounts when omitted."""
+    """Confirm an expected income as paid, computing amounts when omitted.
+
+    A dividend is fixed at the replayed position on its registry close date, so
+    a sale after the registry does not reduce the payment. A manual expected
+    dividend keeps the year of its key: a pay date of another year is rejected.
+    Any other manual forecast of the same asset and year is removed.
+    """
 
     income = get_income(session, income_id)
     if income.status is IncomeStatus.PAID:
@@ -278,8 +524,10 @@ def mark_paid(
             status_code=409,
             details={"income_id": income_id},
         )
+    if pay_date is not None:
+        ensure_expected_pay_date_year(income, pay_date)
 
-    quantity = current_quantity(session, income.asset_id)
+    quantity = expected_quantity(session, income)
     if amount_total is not None:
         total_kopecks = positive_kopecks(amount_total, "amount_total")
         per_unit_micro = unit_price_from_total_micro(total_kopecks, quantity)
@@ -299,6 +547,13 @@ def mark_paid(
     income.amount_per_unit_micro = per_unit_micro
     income.pay_date = pay_date or income.pay_date
     income.status = IncomeStatus.PAID
+    if income.kind is IncomeKind.DIVIDEND:
+        remove_expected_dividends(
+            session,
+            asset_id=income.asset_id,
+            years=dividend_years(income),
+            keep_id=income.id,
+        )
     try:
         session.commit()
     except Exception:
@@ -328,6 +583,19 @@ def expected_amount(income: Income, current_quantity: int) -> int:
     return quantity_cost_kopecks(current_quantity, income.amount_per_unit_micro)
 
 
+def expected_quantity(session: Session, income: Income) -> int:
+    """Return the quantity an expected income is entitled to.
+
+    An expected dividend uses the replayed position on its registry close date
+    when known: a later sale must not reduce the entitlement. Every other
+    expected income uses the current position.
+    """
+
+    if income.kind is IncomeKind.DIVIDEND and income.record_date is not None:
+        return quantity_on(session, income.asset_id, income.record_date)
+    return current_quantity(session, income.asset_id)
+
+
 def current_quantity(session: Session, asset_id: int) -> int:
     """Replay the operation history of an asset as of today and return quantity.
 
@@ -335,25 +603,35 @@ def current_quantity(session: Session, asset_id: int) -> int:
     the quantity used for expected coupons before it happens.
     """
 
-    operations = position_service.load_operations(session, asset_id, on_date=today_local())
+    return quantity_on(session, asset_id, today_local())
+
+
+def quantity_on(session: Session, asset_id: int, on_date: date) -> int:
+    """Replay the operation history of an asset on a date and return quantity."""
+
+    operations = position_service.load_operations(session, asset_id, on_date=on_date)
     return position_service.calculate_position(asset_id, operations).quantity
 
 
 def totals(session: Session, portfolio_id: int = 1) -> IncomeTotals:
     """Return paid and expected income totals of a portfolio.
 
-    The expected total sums every ``EXPECTED`` coupon at the current quantity,
-    including overdue ones, because they are still expected to be paid. An
-    asset with a zero position contributes zero.
+    Coupons are summed at the current quantity; dividends use the registry
+    date when known. Overdue rows stay included because they are still expected
+    to be paid. A forecast whose asset/year already has a paid dividend is
+    excluded to avoid double counting. An asset with a zero position
+    contributes zero.
     """
 
     dividends_paid = _paid_sum(session, portfolio_id, IncomeKind.DIVIDEND)
     coupons_paid = _paid_sum(session, portfolio_id, IncomeKind.COUPON)
-    expected_coupons = _expected_sum(session, portfolio_id)
+    expected_coupons = _expected_sum(session, portfolio_id, IncomeKind.COUPON)
+    expected_dividends = _expected_sum(session, portfolio_id, IncomeKind.DIVIDEND)
     return IncomeTotals(
         dividends_paid_kopecks=dividends_paid,
         coupons_paid_kopecks=coupons_paid,
         expected_coupons_kopecks=expected_coupons,
+        dividends_expected_kopecks=expected_dividends,
     )
 
 
@@ -368,20 +646,36 @@ def _paid_sum(session: Session, portfolio_id: int, kind: IncomeKind) -> int:
     return int(sum_kopecks or 0)
 
 
-def _expected_sum(session: Session, portfolio_id: int) -> int:
-    coupons = session.scalars(
+def _expected_sum(session: Session, portfolio_id: int, kind: IncomeKind) -> int:
+    paid_years_by_asset: dict[int, set[int]] = {}
+    if kind is IncomeKind.DIVIDEND:
+        for paid in session.scalars(
+            select(Income).where(
+                Income.portfolio_id == portfolio_id,
+                Income.kind == IncomeKind.DIVIDEND,
+                Income.status == IncomeStatus.PAID,
+            )
+        ):
+            paid_years_by_asset.setdefault(paid.asset_id, set()).update(dividend_years(paid))
+
+    rows = session.scalars(
         select(Income).where(
             Income.portfolio_id == portfolio_id,
-            Income.kind == IncomeKind.COUPON,
+            Income.kind == kind,
             Income.status == IncomeStatus.EXPECTED,
         )
     )
-    quantities: dict[int, int] = {}
+    quantities: dict[tuple[int, date | None], int] = {}
     total = 0
-    for coupon in coupons:
-        if coupon.asset_id not in quantities:
-            quantities[coupon.asset_id] = current_quantity(session, coupon.asset_id)
-        total += expected_amount(coupon, quantities[coupon.asset_id])
+    for row in rows:
+        if kind is IncomeKind.DIVIDEND and (
+            dividend_years(row) & paid_years_by_asset.get(row.asset_id, set())
+        ):
+            continue
+        cache_key = (row.asset_id, row.record_date if kind is IncomeKind.DIVIDEND else None)
+        if cache_key not in quantities:
+            quantities[cache_key] = expected_quantity(session, row)
+        total += expected_amount(row, quantities[cache_key])
     return total
 
 

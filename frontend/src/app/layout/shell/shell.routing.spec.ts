@@ -34,6 +34,7 @@ const DASHBOARD: DashboardResponse = {
     coupons_paid: '0.00',
     income_paid_total: '0.00',
     expected_coupons: '0.00',
+    expected_dividends: '0.00',
     positions_count: 0,
     assets_count: 0,
   },

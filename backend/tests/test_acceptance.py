@@ -93,6 +93,7 @@ def test_dashboard_income_and_snapshots(client: TestClient, db_session: Session)
         "coupons_paid": "525.00",
         "income_paid_total": "725.00",
         "expected_coupons": "1575.00",
+        "expected_dividends": "0.00",
         "positions_count": 2,
         "assets_count": 2,
     }
@@ -110,6 +111,7 @@ def test_dashboard_income_and_snapshots(client: TestClient, db_session: Session)
         "dividends_paid": "200.00",
         "coupons_paid": "525.00",
         "expected_coupons": "1575.00",
+        "expected_dividends": "0.00",
     }
 
     snapshots = client.get("/api/snapshots").json()

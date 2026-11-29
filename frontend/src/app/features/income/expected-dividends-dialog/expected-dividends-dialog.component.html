@@ -1,0 +1,164 @@
+<p-dialog
+  header="Ожидаемые дивиденды"
+  [visible]="visible()"
+  (visibleChange)="visible.set($event)"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="!saving()"
+  [closeOnEscape]="!saving()"
+  [style]="{ width: '860px' }"
+  [breakpoints]="{ '900px': '96vw' }"
+  styleClass="expected-dividends-dialog"
+>
+  <div class="expected-dividends">
+    <p class="expected-dividends__hint">
+      Укажите сумму на акцию в рублях. Итог рассчитывается сервером по количеству на дату
+      реестра; по умолчанию дата выплаты — 31 декабря выбранного года. Снятие флажка не
+      удаляет существующий прогноз: удаление доступно в списке вкладки.
+    </p>
+
+    <div class="expected-dividends__year">
+      <label class="expected-dividends__label" for="expected-dividends-year">Год прогноза</label>
+      <p-select
+        inputId="expected-dividends-year"
+        [options]="yearOptions()"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="year()"
+        (ngModelChange)="onYearChange($event)"
+        [disabled]="loading() || saving()"
+        ariaLabel="Год прогноза дивидендов"
+      />
+    </div>
+
+    @if (loadError(); as message) {
+      <div class="expected-dividends__error" role="alert">
+        <span>Не удалось загрузить акции и прогнозы: {{ message }}</span>
+        <p-button
+          label="Повторить"
+          icon="pi pi-refresh"
+          severity="secondary"
+          [text]="true"
+          [disabled]="loading()"
+          (onClick)="retry()"
+        />
+      </div>
+    } @else if (loading()) {
+      <div class="expected-dividends__loading" role="status" aria-live="polite">
+        <p-progressSpinner strokeWidth="4" ariaLabel="Загрузка прогнозов" />
+        <span>Загружаем акции и существующие прогнозы…</span>
+      </div>
+    } @else if (rows().length === 0) {
+      <p class="expected-dividends__empty">
+        В портфеле нет акций. Добавьте акции в портфель, чтобы задать прогноз дивидендов.
+      </p>
+    } @else {
+      <h3 id="expected-dividends-table-title">Акции портфеля</h3>
+
+      <p-table
+        [value]="rows()"
+        [paginator]="rows().length > 10"
+        [rows]="10"
+        [rowsPerPageOptions]="[10, 25, 50]"
+        [scrollable]="true"
+        size="small"
+        styleClass="expected-dividends-table"
+        [tableStyle]="{ 'min-width': '680px' }"
+        [pt]="{ table: { 'aria-labelledby': 'expected-dividends-table-title' } }"
+      >
+        <ng-template pTemplate="header">
+          <tr>
+            <th scope="col">Включить</th>
+            <th scope="col">Тикер</th>
+            <th scope="col">Название</th>
+            <th scope="col" class="text-right">Количество</th>
+            <th scope="col">Сумма на акцию, ₽</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-row>
+          <tr>
+            <td>
+              <p-checkbox
+                [inputId]="'expected-div-include-' + row.asset.id"
+                [binary]="true"
+                [ngModel]="row.enabled"
+                (ngModelChange)="onIncludeChange(row.asset.id, $event)"
+                [ariaLabel]="'Включить прогноз для ' + row.asset.secid"
+              />
+            </td>
+            <td class="mono">{{ row.asset.secid }}</td>
+            <td>{{ row.asset.name }}</td>
+            <td class="text-right mono">{{ row.quantity ?? '—' }}</td>
+            <td>
+              <input
+                pInputText
+                [id]="'expected-div-amount-' + row.asset.id"
+                class="expected-dividends__amount"
+                inputmode="decimal"
+                autocomplete="off"
+                [ngModel]="row.amount"
+                (ngModelChange)="onAmountChange(row.asset.id, $event)"
+                [disabled]="!row.enabled"
+                [attr.aria-invalid]="invalidIds().has(row.asset.id)"
+                [attr.aria-describedby]="
+                  invalidIds().has(row.asset.id)
+                    ? 'expected-div-amount-error-' + row.asset.id
+                    : null
+                "
+                [attr.aria-label]="'Сумма на акцию ' + row.asset.secid"
+              />
+              @if (invalidIds().has(row.asset.id)) {
+                <small
+                  class="expected-dividends__field-error"
+                  [id]="'expected-div-amount-error-' + row.asset.id"
+                >
+                  Больше нуля, до 6 знаков.
+                </small>
+              }
+            </td>
+          </tr>
+        </ng-template>
+      </p-table>
+
+      <p class="expected-dividends__hint">
+        Выбрано акций: <strong>{{ selectedRows().length }}</strong>. Существующие прогнозы за
+        выбранный год отмечены и предзаполнены.
+      </p>
+    }
+
+    @if (validationError(); as message) {
+      <div role="alert" aria-live="polite">
+        <p-message severity="error" styleClass="expected-dividends__message">
+          {{ message }}
+        </p-message>
+      </div>
+    }
+
+    @if (serverError(); as message) {
+      <div role="alert" aria-live="polite">
+        <p-message severity="error" styleClass="expected-dividends__message">
+          {{ message }}
+        </p-message>
+      </div>
+    }
+  </div>
+
+  <ng-template pTemplate="footer">
+    <p-button
+      label="Отмена"
+      severity="secondary"
+      [text]="true"
+      [disabled]="saving()"
+      (onClick)="visible.set(false)"
+    />
+    <p-button
+      label="Сохранить"
+      icon="pi pi-check"
+      [loading]="saving()"
+      [disabled]="saving() || loading() || rows().length === 0"
+      (onClick)="save()"
+    />
+  </ng-template>
+</p-dialog>
